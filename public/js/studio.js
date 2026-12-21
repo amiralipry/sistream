@@ -1,6 +1,13 @@
 // Studio Configuration: Per-Platform Profiles & Popup Settings, Multi-Image Overlays & Custom Scenes
 import { showToast, showConfirmModal, escapeHtml } from './ui.js';
-import { updatePlayerAspectRatio } from './preview.js';
+import {
+  updatePlayerAspectRatio,
+  startExternalPreview,
+  stopExternalPreview,
+  getPreviewMode,
+  bindExternalPreviewChangeCallback,
+  setTelewebionMaskConfig
+} from './preview.js';
 import {
   openSceneEditor,
   initSceneEditorModal,
@@ -10,6 +17,36 @@ import {
 
 // Core Inputs
 const srtUrlInput = document.getElementById('srtUrl');
+const sourceTabButtons = document.querySelectorAll('[data-source-tab]');
+const srtSourcePanel = document.getElementById('srtSourcePanel');
+const telewebionSourcePanel = document.getElementById('telewebionSourcePanel');
+const telewebionInput = document.getElementById('telewebionInput');
+const telewebionResolveBtn = document.getElementById('telewebionResolveBtn');
+const telewebionResolveBtnText = document.getElementById('telewebionResolveBtnText');
+const telewebionQualitySelect = document.getElementById('telewebionQualitySelect');
+const telewebionPreviewBtn = document.getElementById('telewebionPreviewBtn');
+const telewebionStopPreviewBtn = document.getElementById('telewebionStopPreviewBtn');
+const telewebionStatusDot = document.getElementById('telewebionStatusDot');
+const telewebionStatusText = document.getElementById('telewebionStatusText');
+const telewebionMetaBadge = document.getElementById('telewebionMetaBadge');
+const telewebionSearchInput = document.getElementById('telewebionSearchInput');
+const telewebionCategoriesEl = document.getElementById('telewebionCategories');
+const telewebionChannelsGrid = document.getElementById('telewebionChannelsGrid');
+const telewebionRemoveLogoCheckbox = document.getElementById('telewebionRemoveLogo');
+const telewebionLogoTuneToggle = document.getElementById('telewebionLogoTuneToggle');
+const telewebionLogoTunePanel = document.getElementById('telewebionLogoTunePanel');
+const twLogoWInput = document.getElementById('twLogoW');
+const twLogoHInput = document.getElementById('twLogoH');
+const twLogoRightInput = document.getElementById('twLogoRight');
+const twLogoBottomInput = document.getElementById('twLogoBottom');
+const twLogoWVal = document.getElementById('twLogoWVal');
+const twLogoHVal = document.getElementById('twLogoHVal');
+const twLogoRightVal = document.getElementById('twLogoRightVal');
+const twLogoBottomVal = document.getElementById('twLogoBottomVal');
+const twLogoResetBtn = document.getElementById('twLogoResetBtn');
+const delogoZonesListEl = document.getElementById('delogoZonesList');
+const addDelogoZoneBtns = document.querySelectorAll('[data-add-delogo-zone]');
+
 const destRubikaEnable = document.getElementById('destRubikaEnable');
 const destInstaEnable = document.getElementById('destInstaEnable');
 const destYouTubeEnable = document.getElementById('destYouTubeEnable');
@@ -27,6 +64,14 @@ const videoWidthInput = document.getElementById('videoWidth');
 const videoHeightInput = document.getElementById('videoHeight');
 const videoBitrateInput = document.getElementById('videoBitrate');
 const targetFpsSelect = document.getElementById('targetFps');
+const lowBandwidthModeCheckbox = document.getElementById('lowBandwidthMode');
+const audioBitrateSelect = document.getElementById('audioBitrate');
+const encoderPresetSelect = document.getElementById('encoderPreset');
+const videoCrfInput = document.getElementById('videoCrf');
+const videoCrfVal = document.getElementById('videoCrfVal');
+const crfControlRow = document.getElementById('crfControlRow');
+const estimatedDataUsage = document.getElementById('estimatedDataUsage');
+const bwPresetButtons = document.querySelectorAll('[data-bw-preset]');
 const videoRotationSelect = document.getElementById('videoRotation');
 const scalingModeSelect = document.getElementById('scalingMode');
 const passthroughCheckbox = document.getElementById('passthroughCheckbox');
@@ -175,6 +220,211 @@ const platformState = {
 let activeModalPlatform = null;
 let overlaysList = [];
 let currentSceneName = 'scene_live';
+
+// Source & Telewebion State
+let activeSourceType = 'srt'; // 'srt' | 'telewebion'
+let telewebionChannels = [];
+let telewebionCategories = [];
+let telewebionChannelsLoaded = false;
+let telewebionActiveCategory = 'all';
+let telewebionResolved = null;
+let telewebionPreferredQuality = '720p';
+let telewebionResolveSeq = 0;
+const DEFAULT_TW_LOGO_RECT = { wPct: 4.4, hPct: 5.0, rightPct: 1.5, bottomPct: 2.4 };
+let telewebionLogoRect = { ...DEFAULT_TW_LOGO_RECT };
+let delogoZones = [];
+
+const DELOGO_ZONE_PRESETS = {
+  top_left: { name: 'لوگوی بالا چپ', xPct: 2.0, yPct: 3.0, wPct: 12.0, hPct: 12.0, mode: 'mask', threshold: 185 },
+  top_right: { name: 'لوگوی بالا راست', xPct: 86.0, yPct: 3.0, wPct: 12.0, hPct: 12.0, mode: 'mask', threshold: 185 },
+  bottom_bar: { name: 'زیرنویس / نوار پایین', xPct: 0.5, yPct: 86.0, wPct: 99.0, hPct: 12.0, mode: 'blur', threshold: 185 },
+  top_bar: { name: 'نوار متحرک بالا', xPct: 0.5, yPct: 1.0, wPct: 99.0, hPct: 10.0, mode: 'blur', threshold: 185 }
+};
+
+function renderDelogoZonesList() {
+  if (!delogoZonesListEl) return;
+  if (delogoZones.length === 0) {
+    delogoZonesListEl.innerHTML =
+      '<p class="text-[10px] text-slate-400 text-center py-1">هیچ ناحیه اضافه‌ای تعریف نشده است. از دکمه‌های بالا استفاده کنید.</p>';
+    return;
+  }
+
+  delogoZonesListEl.innerHTML = delogoZones
+    .map(
+      (z, idx) => `
+        <div class="p-2 rounded-xl bg-white border border-brand-border/80 space-y-1.5" data-dz-idx="${idx}">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <label class="apple-toggle shrink-0" title="فعال/غیرفعال">
+                <input type="checkbox" class="apple-toggle-input dz-toggle" data-idx="${idx}" ${z.enabled ? 'checked' : ''}>
+                <span class="apple-toggle-track"><span class="apple-toggle-thumb"></span></span>
+              </label>
+              <span class="text-[11px] font-bold text-brand-950 truncate">${escapeHtml(z.name || `ناحیه ${idx + 1}`)}</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <select class="bento-input px-1.5 py-0.5 text-[10px] font-semibold text-brand-900 dz-mode" data-idx="${idx}">
+                <option value="mask" ${z.mode === 'mask' ? 'selected' : ''}>دقیق مثل TW (ماسک)</option>
+                <option value="delogo" ${z.mode === 'delogo' ? 'selected' : ''}>حذف هوشمند</option>
+                <option value="blur" ${z.mode === 'blur' ? 'selected' : ''}>محو نرم (بلر)</option>
+              </select>
+              <button type="button" class="btn-brand-rose px-1.5 py-0.5 rounded-lg text-[10px] font-bold dz-delete" data-idx="${idx}">حذف</button>
+            </div>
+          </div>
+
+          ${
+            z.mode === 'mask'
+              ? `
+            <div class="flex flex-wrap items-center justify-between gap-1.5 p-1.5 rounded-lg bg-brand-50/70 border border-brand-200/70 text-[10px]">
+              <div class="flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full ${z.maskReady ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
+                <span class="font-semibold ${z.maskReady ? 'text-emerald-800' : 'text-amber-800'}">${z.maskReady ? `ماسک دقیق آماده (${z.maskRes || ''})` : 'ماسک هنوز اسکن نشده'}</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-slate-500">حساسیت:</span>
+                <input type="number" min="60" max="245" step="5" value="${z.threshold || 185}" class="bento-input w-14 px-1 py-0.5 text-[10px] font-mono-code text-center dz-thresh" data-idx="${idx}">
+                <button type="button" class="btn-brand-primary px-2 py-0.5 rounded-lg text-[10px] font-bold dz-scan" data-idx="${idx}">اسکن ماسک</button>
+              </div>
+            </div>
+          `
+              : ''
+          }
+
+          <div class="grid grid-cols-2 gap-x-2.5 gap-y-1 text-[10px]">
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-500 w-10 shrink-0">چپ:</span>
+              <input type="range" min="0.2" max="95" step="0.5" value="${z.xPct}" class="w-full dz-slider" data-idx="${idx}" data-prop="xPct">
+              <span class="font-mono-code font-bold text-brand-900 w-8 text-left">${Number(z.xPct).toFixed(1)}%</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-500 w-10 shrink-0">بالا:</span>
+              <input type="range" min="0.2" max="95" step="0.5" value="${z.yPct}" class="w-full dz-slider" data-idx="${idx}" data-prop="yPct">
+              <span class="font-mono-code font-bold text-brand-900 w-8 text-left">${Number(z.yPct).toFixed(1)}%</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-500 w-10 shrink-0">عرض:</span>
+              <input type="range" min="2" max="99" step="0.5" value="${z.wPct}" class="w-full dz-slider" data-idx="${idx}" data-prop="wPct">
+              <span class="font-mono-code font-bold text-brand-900 w-8 text-left">${Number(z.wPct).toFixed(1)}%</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-500 w-10 shrink-0">ارتفاع:</span>
+              <input type="range" min="2" max="50" step="0.5" value="${z.hPct}" class="w-full dz-slider" data-idx="${idx}" data-prop="hPct">
+              <span class="font-mono-code font-bold text-brand-900 w-8 text-left">${Number(z.hPct).toFixed(1)}%</span>
+            </div>
+          </div>
+        </div>
+      `
+    )
+    .join('');
+
+  delogoZonesListEl.querySelectorAll('.dz-toggle').forEach((el) => {
+    el.addEventListener('change', () => {
+      const idx = parseInt(el.getAttribute('data-idx'), 10);
+      if (delogoZones[idx]) {
+        delogoZones[idx].enabled = el.checked;
+        notifyConfigChange();
+      }
+    });
+  });
+
+  delogoZonesListEl.querySelectorAll('.dz-mode').forEach((el) => {
+    el.addEventListener('change', () => {
+      const idx = parseInt(el.getAttribute('data-idx'), 10);
+      if (delogoZones[idx]) {
+        const val = el.value;
+        delogoZones[idx].mode = val === 'blur' ? 'blur' : val === 'mask' ? 'mask' : 'delogo';
+        renderDelogoZonesList();
+        notifyConfigChange();
+      }
+    });
+  });
+
+  delogoZonesListEl.querySelectorAll('.dz-thresh').forEach((el) => {
+    el.addEventListener('change', () => {
+      const idx = parseInt(el.getAttribute('data-idx'), 10);
+      if (delogoZones[idx]) {
+        delogoZones[idx].threshold = Math.max(60, Math.min(245, parseInt(el.value, 10) || 185));
+        notifyConfigChange();
+      }
+    });
+  });
+
+  delogoZonesListEl.querySelectorAll('.dz-scan').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = parseInt(btn.getAttribute('data-idx'), 10);
+      const z = delogoZones[idx];
+      if (!z) return;
+      const inputVal = (telewebionInput?.value || '').trim();
+      const quality = telewebionQualitySelect?.value || telewebionPreferredQuality || '720p';
+      if (!inputVal) {
+        showToast('ابتدا یک شبکه تلوبیون انتخاب کنید.', 'warning');
+        return;
+      }
+
+      btn.disabled = true;
+      const origTxt = btn.textContent;
+      btn.textContent = 'در حال اسکن...';
+      try {
+        const res = await fetch('/api/telewebion/build-zone-mask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            zoneId: z.id,
+            input: inputVal,
+            quality,
+            xPct: z.xPct,
+            yPct: z.yPct,
+            wPct: z.wPct,
+            hPct: z.hPct,
+            threshold: z.threshold || 185
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showToast(data.message || 'خطا در ساخت ماسک.', 'error');
+          return;
+        }
+        z.maskReady = true;
+        z.maskRes = data.resolution;
+        renderDelogoZonesList();
+        notifyConfigChange();
+        showToast(data.message || 'ماسک دقیق با موفقیت ساخته شد.', 'success');
+        if (getPreviewMode() === 'telewebion') {
+          launchTelewebionFinalPreview(inputVal, quality);
+        }
+      } catch (err) {
+        showToast(`خطا: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origTxt;
+      }
+    });
+  });
+
+  delogoZonesListEl.querySelectorAll('.dz-delete').forEach((el) => {
+    el.addEventListener('click', () => {
+      const idx = parseInt(el.getAttribute('data-idx'), 10);
+      if (delogoZones[idx]) {
+        delogoZones.splice(idx, 1);
+        renderDelogoZonesList();
+        notifyConfigChange();
+        showToast('ناحیه حذف شد.', 'info');
+      }
+    });
+  });
+
+  delogoZonesListEl.querySelectorAll('.dz-slider').forEach((el) => {
+    el.addEventListener('input', () => {
+      const idx = parseInt(el.getAttribute('data-idx'), 10);
+      const prop = el.getAttribute('data-prop');
+      if (delogoZones[idx] && prop) {
+        delogoZones[idx][prop] = parseFloat(el.value) || 0;
+        const valSpan = el.parentElement.querySelector('span:last-child');
+        if (valSpan) valSpan.textContent = `${Number(el.value).toFixed(1)}%`;
+        notifyConfigChange();
+      }
+    });
+  });
+}
 let scenesList = [
   { id: 'scene_live', name: 'صحنه اصلی زنده', desc: 'فید مستقیم بدون نشان', overlaysEnabled: false, isDefault: true },
   { id: 'scene_logo', name: 'تصویر با نشان و لوگو', desc: 'پخش زنده همراه لایه‌ها', overlaysEnabled: true, isDefault: true },
@@ -183,9 +433,14 @@ let scenesList = [
 ];
 
 let onConfigMutated = () => {};
+let onSceneAppliedLive = () => {};
 
 export function bindConfigMutatedCallback(fn) {
   onConfigMutated = fn;
+}
+
+export function bindSceneAppliedLiveCallback(fn) {
+  onSceneAppliedLive = fn;
 }
 
 function notifyConfigChange() {
@@ -960,15 +1215,23 @@ function attachSceneEventListeners() {
       }
 
       try {
-        await fetch('/api/scene/switch', {
+        const res = await fetch('/api/scene/switch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scene: sc.name })
+          body: JSON.stringify({ scene: sc.name, config: getCurrentFormConfig() })
         });
-      } catch (_) {}
+        const data = await res.json();
+        if (data && data.appliedLive) {
+          showToast(`سکانس «${sc.name}» در لحظه روی پخش زنده اعمال شد.`, 'success');
+          onSceneAppliedLive();
+        } else {
+          showToast(`سکانس «${sc.name}» فعال شد.`, 'success');
+        }
+      } catch (_) {
+        showToast(`سکانس «${sc.name}» فعال شد.`, 'success');
+      }
 
       notifyConfigChange();
-      showToast(`سکانس «${sc.name}» فعال شد.`, 'success');
     });
   });
 
@@ -997,6 +1260,606 @@ function attachSceneEventListeners() {
       showToast(`سکانس «${deletedName}» حذف شد.`, 'info');
     });
   });
+}
+
+// ====================== Input Source & Telewebion Live Integration ======================
+function setTelewebionStatus(mode, text, meta = '') {
+  if (telewebionStatusDot) {
+    if (mode === 'ok') telewebionStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+    else if (mode === 'loading') telewebionStatusDot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0';
+    else if (mode === 'error') telewebionStatusDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
+    else telewebionStatusDot.className = 'w-2 h-2 rounded-full bg-slate-400 shrink-0';
+  }
+  if (telewebionStatusText) telewebionStatusText.textContent = text;
+  if (telewebionMetaBadge) {
+    if (meta) {
+      telewebionMetaBadge.textContent = meta;
+      telewebionMetaBadge.classList.remove('hidden');
+    } else {
+      telewebionMetaBadge.textContent = '';
+      telewebionMetaBadge.classList.add('hidden');
+    }
+  }
+}
+
+function setSourceType(type, save = true) {
+  activeSourceType = type === 'telewebion' ? 'telewebion' : 'srt';
+  sourceTabButtons.forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-source-tab') === activeSourceType);
+  });
+  if (srtSourcePanel) srtSourcePanel.classList.toggle('hidden', activeSourceType !== 'srt');
+  if (telewebionSourcePanel) telewebionSourcePanel.classList.toggle('hidden', activeSourceType !== 'telewebion');
+
+  if (activeSourceType === 'telewebion' && !telewebionChannelsLoaded) {
+    loadTelewebionChannels();
+  }
+  if (save) notifyConfigChange();
+}
+
+function renderTelewebionCategories() {
+  if (!telewebionCategoriesEl) return;
+  telewebionCategoriesEl.innerHTML = telewebionCategories
+    .map(
+      (cat) => `
+        <button
+          type="button"
+          class="tw-cat-chip px-2.5 py-1 rounded-full text-[10px] font-bold ${telewebionActiveCategory === cat.key ? 'is-active' : ''}"
+          data-tw-cat="${escapeHtml(cat.key)}"
+        >
+          ${escapeHtml(cat.label)} (${cat.count.toLocaleString('fa-IR')})
+        </button>
+      `
+    )
+    .join('');
+
+  telewebionCategoriesEl.querySelectorAll('[data-tw-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      telewebionActiveCategory = btn.getAttribute('data-tw-cat') || 'all';
+      renderTelewebionCategories();
+      renderTelewebionChannels();
+    });
+  });
+}
+
+function renderTelewebionChannels() {
+  if (!telewebionChannelsGrid) return;
+  const query = (telewebionSearchInput ? telewebionSearchInput.value : '').trim().toLowerCase();
+  const currentInput = (telewebionInput ? telewebionInput.value : '').trim().toLowerCase();
+
+  const filtered = telewebionChannels.filter((ch) => {
+    const matchCat = telewebionActiveCategory === 'all' || ch.category === telewebionActiveCategory;
+    if (!matchCat) return false;
+    if (!query) return true;
+    return (
+      ch.name.toLowerCase().includes(query) ||
+      ch.slug.toLowerCase().includes(query) ||
+      (ch.categoryLabel || '').toLowerCase().includes(query)
+    );
+  });
+
+  if (filtered.length === 0) {
+    telewebionChannelsGrid.innerHTML =
+      '<span class="col-span-full text-center text-[11px] text-slate-400 py-3">شبکه‌ای با این جستجو یافت نشد.</span>';
+    return;
+  }
+
+  telewebionChannelsGrid.innerHTML = filtered
+    .map((ch) => {
+      const isSelected = currentInput === ch.slug || (telewebionResolved && telewebionResolved.slug === ch.slug);
+      return `
+        <button
+          type="button"
+          class="tw-channel-btn p-2 rounded-xl text-right flex items-center justify-between gap-1.5 ${isSelected ? 'is-selected' : ''}"
+          data-tw-slug="${escapeHtml(ch.slug)}"
+          title="${escapeHtml(ch.name)} (${escapeHtml(ch.slug)})"
+        >
+          <span class="text-[11px] font-bold truncate">${escapeHtml(ch.name)}</span>
+          <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isSelected ? 'bg-emerald-500' : 'bg-slate-300'}"></span>
+        </button>
+      `;
+    })
+    .join('');
+
+  telewebionChannelsGrid.querySelectorAll('[data-tw-slug]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const slug = btn.getAttribute('data-tw-slug');
+      if (!slug) return;
+      if (telewebionInput) telewebionInput.value = slug;
+      notifyConfigChange();
+      const shouldAutoSwitchPreview = getPreviewMode() === 'telewebion';
+      const resolved = await resolveTelewebionChannel(slug, telewebionPreferredQuality, { silent: false });
+      if (resolved && shouldAutoSwitchPreview) {
+        await launchTelewebionFinalPreview(slug, telewebionQualitySelect?.value || telewebionPreferredQuality || '720p');
+      }
+    });
+  });
+}
+
+async function loadTelewebionChannels() {
+  if (!telewebionChannelsGrid) return;
+  try {
+    const res = await fetch('/api/telewebion/channels');
+    const data = await res.json();
+    if (data.success && Array.isArray(data.channels)) {
+      telewebionChannels = data.channels;
+      telewebionCategories = Array.isArray(data.categories) ? data.categories : [];
+      telewebionChannelsLoaded = true;
+      renderTelewebionCategories();
+      renderTelewebionChannels();
+    } else {
+      telewebionChannelsGrid.innerHTML =
+        '<span class="col-span-full text-center text-[11px] text-rose-500 py-3">خطا در دریافت فهرست شبکه‌های تلوبیون.</span>';
+    }
+  } catch (_) {
+    telewebionChannelsGrid.innerHTML =
+      '<span class="col-span-full text-center text-[11px] text-rose-500 py-3">ارتباط با سرور برای دریافت لیست شبکه‌ها برقرار نشد.</span>';
+  }
+}
+
+function populateTelewebionQualitySelect(variants, selectedKey) {
+  if (!telewebionQualitySelect) return;
+  telewebionQualitySelect.innerHTML = '';
+
+  if (Array.isArray(variants) && variants.length > 0) {
+    // Show highest-to-lowest for convenience
+    [...variants].reverse().forEach((v) => {
+      const opt = document.createElement('option');
+      opt.value = v.key;
+      const bwKbps = v.bandwidth ? ` • ${Math.round(v.bandwidth / 1000)}k` : '';
+      opt.textContent = `${v.label}${bwKbps}`;
+      telewebionQualitySelect.appendChild(opt);
+    });
+  } else {
+    [
+      ['1080p50', '1080p 50fps (فوق‌روان)'],
+      ['1080p', '1080p (Full HD)'],
+      ['720p', '720p (HD - پیشنهادی)'],
+      ['480p', '480p (اقتصادی)'],
+      ['240p', '240p (کم‌مصرف)']
+    ].forEach(([val, lbl]) => {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = lbl;
+      telewebionQualitySelect.appendChild(opt);
+    });
+  }
+
+  const bestOpt = document.createElement('option');
+  bestOpt.value = 'best';
+  bestOpt.textContent = 'بالاترین کیفیت موجود';
+  telewebionQualitySelect.appendChild(bestOpt);
+
+  const lowOpt = document.createElement('option');
+  lowOpt.value = 'lowest';
+  lowOpt.textContent = 'کمترین کیفیت موجود';
+  telewebionQualitySelect.appendChild(lowOpt);
+
+  const hasExact = Array.from(telewebionQualitySelect.options).some((o) => o.value === selectedKey);
+  if (hasExact) {
+    telewebionQualitySelect.value = selectedKey;
+  } else if (Array.from(telewebionQualitySelect.options).some((o) => o.value === telewebionPreferredQuality)) {
+    telewebionQualitySelect.value = telewebionPreferredQuality;
+  }
+}
+
+function getActiveTelewebionVariant(resolved) {
+  if (!resolved || !Array.isArray(resolved.variants) || resolved.variants.length === 0) {
+    return resolved?.selectedVariant || null;
+  }
+  const desired = (telewebionQualitySelect ? telewebionQualitySelect.value : telewebionPreferredQuality) || '720p';
+  if (desired === 'best') return resolved.variants[resolved.variants.length - 1];
+  if (desired === 'lowest') return resolved.variants[0];
+  return (
+    resolved.variants.find((v) => v.key === desired) ||
+    resolved.selectedVariant ||
+    resolved.variants[0]
+  );
+}
+
+async function resolveTelewebionChannel(rawInput, quality = '720p', { silent = false } = {}) {
+  const input = (rawInput || '').trim();
+  if (!input) {
+    setTelewebionStatus('error', 'نام شبکه، لینک لایو تلوبیون یا آدرس m3u8 را وارد کنید.');
+    if (!silent) showToast('ابتدا یک شبکه یا لینک تلوبیون را انتخاب کنید.', 'warning');
+    return null;
+  }
+
+  const seq = ++telewebionResolveSeq;
+  if (telewebionResolveBtn) telewebionResolveBtn.disabled = true;
+  if (telewebionResolveBtnText) telewebionResolveBtnText.textContent = 'در حال بررسی...';
+  setTelewebionStatus('loading', 'در حال دریافت اطلاعات و کیفیت‌های فعال از تلوبیون...');
+
+  try {
+    const res = await fetch('/api/telewebion/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ input, quality })
+    });
+    const data = await res.json();
+
+    // Ignore stale responses if user clicked another channel in the meantime
+    if (seq !== telewebionResolveSeq) return null;
+
+    if (!res.ok || !data.success) {
+      telewebionResolved = null;
+      setTelewebionStatus('error', data.message || 'خطا در دریافت پخش زنده این شبکه.');
+      if (!silent) showToast(data.message || 'خطا در دریافت پخش زنده تلوبیون.', 'error');
+      return null;
+    }
+
+    telewebionResolved = data;
+    const selectedKey = data.selectedVariant?.key || quality;
+    populateTelewebionQualitySelect(data.variants, selectedKey);
+    const activeVar = getActiveTelewebionVariant(data);
+    const metaParts = [];
+    if (activeVar?.resolution) metaParts.push(activeVar.resolution);
+    else if (activeVar?.key) metaParts.push(activeVar.key);
+    if (activeVar?.bandwidth) metaParts.push(`${Math.round(activeVar.bandwidth / 1000)} kbps`);
+
+    setTelewebionStatus(
+      'ok',
+      `متصل و آماده: ${data.channelName} (${data.variants.length.toLocaleString('fa-IR')} کیفیت فعال)`,
+      metaParts.join(' • ')
+    );
+    renderTelewebionChannels();
+    notifyConfigChange();
+    if (!silent) showToast(`پخش زنده «${data.channelName}» آماده است.`, 'success');
+    return data;
+  } catch (err) {
+    if (seq !== telewebionResolveSeq) return null;
+    telewebionResolved = null;
+    setTelewebionStatus('error', `خطای ارتباط با سرور: ${err.message}`);
+    if (!silent) showToast(`خطای ارتباط: ${err.message}`, 'error');
+    return null;
+  } finally {
+    if (seq === telewebionResolveSeq) {
+      if (telewebionResolveBtn) telewebionResolveBtn.disabled = false;
+      if (telewebionResolveBtnText) telewebionResolveBtnText.textContent = 'بررسی و دریافت کیفیت';
+    }
+  }
+}
+
+function syncTelewebionLogoUI() {
+  if (twLogoWInput) twLogoWInput.value = telewebionLogoRect.wPct;
+  if (twLogoHInput) twLogoHInput.value = telewebionLogoRect.hPct;
+  if (twLogoRightInput) twLogoRightInput.value = telewebionLogoRect.rightPct;
+  if (twLogoBottomInput) twLogoBottomInput.value = telewebionLogoRect.bottomPct;
+  if (twLogoWVal) twLogoWVal.textContent = `${Number(telewebionLogoRect.wPct).toFixed(1)}%`;
+  if (twLogoHVal) twLogoHVal.textContent = `${Number(telewebionLogoRect.hPct).toFixed(1)}%`;
+  if (twLogoRightVal) twLogoRightVal.textContent = `${Number(telewebionLogoRect.rightPct).toFixed(1)}%`;
+  if (twLogoBottomVal) twLogoBottomVal.textContent = `${Number(telewebionLogoRect.bottomPct).toFixed(1)}%`;
+  setTelewebionMaskConfig(
+    telewebionRemoveLogoCheckbox ? telewebionRemoveLogoCheckbox.checked : true,
+    telewebionLogoRect
+  );
+}
+
+async function launchTelewebionFinalPreview(inputVal, quality) {
+  const removeLogo = telewebionRemoveLogoCheckbox ? telewebionRemoveLogoCheckbox.checked : true;
+  if (telewebionPreviewBtn) telewebionPreviewBtn.disabled = true;
+  setTelewebionStatus('loading', removeLogo ? 'در حال آماده‌سازی پیش‌نمایش نهایی (با حذف لوگو)...' : 'در حال آماده‌سازی پیش‌نمایش...');
+
+  try {
+    const res = await fetch('/api/telewebion/preview-start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        input: inputVal,
+        quality,
+        removeLogo,
+        logoRect: { ...telewebionLogoRect },
+        delogoZones: delogoZones.map((z) => ({ ...z }))
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      setTelewebionStatus('error', data.message || 'خطا در شروع پیش‌نمایش نهایی.');
+      showToast(data.message || 'خطا در شروع پیش‌نمایش.', 'error');
+      return;
+    }
+
+    setTelewebionStatus(
+      'ok',
+      `پیش‌نمایش نهایی فعال: ${data.channelName}${data.removeLogo ? ' (لوگو حذف شده)' : ''}`,
+      data.resolution || data.quality
+    );
+    startExternalPreview(
+      `${data.previewUrl}?t=${Date.now()}`,
+      `${data.channelName} • ${data.quality}${data.removeLogo ? ' (بی‌لوگو)' : ''}`
+    );
+    showToast(`پیش‌نمایش نهایی «${data.channelName}» در مانیتور فعال شد.`, 'success');
+  } catch (err) {
+    setTelewebionStatus('error', `خطا در شروع پیش‌نمایش: ${err.message}`);
+    showToast(`خطا: ${err.message}`, 'error');
+  } finally {
+    if (telewebionPreviewBtn) telewebionPreviewBtn.disabled = false;
+  }
+}
+
+function initTelewebionHandlers() {
+  sourceTabButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setSourceType(btn.getAttribute('data-source-tab'));
+    });
+  });
+
+  if (telewebionLogoTuneToggle && telewebionLogoTunePanel) {
+    telewebionLogoTuneToggle.addEventListener('click', () => {
+      telewebionLogoTunePanel.classList.toggle('hidden');
+    });
+  }
+
+  if (telewebionRemoveLogoCheckbox) {
+    telewebionRemoveLogoCheckbox.addEventListener('change', () => {
+      syncTelewebionLogoUI();
+      notifyConfigChange();
+      if (getPreviewMode() === 'telewebion' && telewebionInput?.value?.trim()) {
+        launchTelewebionFinalPreview(
+          telewebionInput.value.trim(),
+          telewebionQualitySelect?.value || telewebionPreferredQuality || '720p'
+        );
+      }
+    });
+  }
+
+  [
+    [twLogoWInput, 'wPct'],
+    [twLogoHInput, 'hPct'],
+    [twLogoRightInput, 'rightPct'],
+    [twLogoBottomInput, 'bottomPct']
+  ].forEach(([el, key]) => {
+    if (!el) return;
+    el.addEventListener('input', () => {
+      telewebionLogoRect[key] = parseFloat(el.value) || DEFAULT_TW_LOGO_RECT[key];
+      syncTelewebionLogoUI();
+      notifyConfigChange();
+    });
+  });
+
+  if (twLogoResetBtn) {
+    twLogoResetBtn.addEventListener('click', () => {
+      telewebionLogoRect = { ...DEFAULT_TW_LOGO_RECT };
+      syncTelewebionLogoUI();
+      notifyConfigChange();
+      showToast('ابعاد ناحیه حذف لوگو به حالت پیش‌فرض بازنشانی شد.', 'info');
+    });
+  }
+
+  syncTelewebionLogoUI();
+  renderDelogoZonesList();
+
+  addDelogoZoneBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-add-delogo-zone');
+      const preset = DELOGO_ZONE_PRESETS[key];
+      if (!preset) return;
+      delogoZones.push({
+        id: `dz_${Date.now()}`,
+        enabled: true,
+        ...preset
+      });
+      renderDelogoZonesList();
+      notifyConfigChange();
+      showToast(`ناحیه «${preset.name}» اضافه شد.`, 'success');
+    });
+  });
+
+  bindExternalPreviewChangeCallback((isActive) => {
+    if (telewebionStopPreviewBtn) {
+      telewebionStopPreviewBtn.classList.toggle('hidden', !isActive);
+    }
+    if (telewebionPreviewBtn) {
+      const span = telewebionPreviewBtn.querySelector('span');
+      if (span) span.textContent = isActive ? 'به‌روزرسانی پخش' : 'پخش در مانیتور';
+    }
+  });
+
+  if (telewebionResolveBtn) {
+    telewebionResolveBtn.addEventListener('click', () => {
+      resolveTelewebionChannel(telewebionInput?.value || '', telewebionQualitySelect?.value || '720p');
+    });
+  }
+
+  if (telewebionInput) {
+    telewebionInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        resolveTelewebionChannel(telewebionInput.value, telewebionQualitySelect?.value || '720p');
+      }
+    });
+    telewebionInput.addEventListener('input', () => {
+      if (telewebionResolved && telewebionResolved.slug !== telewebionInput.value.trim().toLowerCase()) {
+        // Keep preview accurate; mark stale on next play/relay
+      }
+      renderTelewebionChannels();
+      notifyConfigChange();
+    });
+  }
+
+  if (telewebionQualitySelect) {
+    telewebionQualitySelect.addEventListener('change', () => {
+      telewebionPreferredQuality = telewebionQualitySelect.value || '720p';
+      if (telewebionResolved) {
+        const activeVar = getActiveTelewebionVariant(telewebionResolved);
+        if (activeVar) {
+          const metaParts = [];
+          if (activeVar.resolution) metaParts.push(activeVar.resolution);
+          else if (activeVar.key) metaParts.push(activeVar.key);
+          if (activeVar.bandwidth) metaParts.push(`${Math.round(activeVar.bandwidth / 1000)} kbps`);
+          setTelewebionStatus(
+            'ok',
+            `متصل و آماده: ${telewebionResolved.channelName} (${telewebionResolved.variants.length.toLocaleString('fa-IR')} کیفیت فعال)`,
+            metaParts.join(' • ')
+          );
+          if (getPreviewMode() === 'telewebion' && telewebionInput?.value?.trim()) {
+            launchTelewebionFinalPreview(telewebionInput.value.trim(), telewebionPreferredQuality);
+          }
+        }
+      }
+      notifyConfigChange();
+    });
+  }
+
+  if (telewebionPreviewBtn) {
+    telewebionPreviewBtn.addEventListener('click', async () => {
+      const inputVal = (telewebionInput?.value || '').trim();
+      const quality = telewebionQualitySelect?.value || telewebionPreferredQuality || '720p';
+      if (!inputVal) {
+        showToast('ابتدا یک شبکه تلوبیون انتخاب کنید یا لینک آن را وارد نمایید.', 'warning');
+        telewebionInput?.focus();
+        return;
+      }
+
+      await resolveTelewebionChannel(inputVal, quality, { silent: true });
+      await launchTelewebionFinalPreview(inputVal, quality);
+    });
+  }
+
+  if (telewebionStopPreviewBtn) {
+    telewebionStopPreviewBtn.addEventListener('click', async () => {
+      stopExternalPreview();
+      try {
+        await fetch('/api/telewebion/preview-stop', { method: 'POST' });
+      } catch (_) {}
+      showToast('پیش‌نمایش زنده تلوبیون متوقف شد.', 'info');
+    });
+  }
+
+  if (telewebionSearchInput) {
+    telewebionSearchInput.addEventListener('input', renderTelewebionChannels);
+  }
+}
+
+// ====================== Low-Bandwidth Smart Encoding Presets ======================
+const BANDWIDTH_PRESETS = {
+  ultra_low: {
+    label: 'فوق‌کم‌حجم (اینترنت خیلی ضعیف)',
+    shortW: 480,
+    longH: 854,
+    bitrate: 650,
+    fps: 25,
+    audioBitrate: 48,
+    encoderPreset: 'faster',
+    lowBandwidthMode: true,
+    crf: 28,
+    twQuality: '480p'
+  },
+  low: {
+    label: 'اینترنت ضعیف (متعادل و شفاف)',
+    shortW: 540,
+    longH: 960,
+    bitrate: 950,
+    fps: 25,
+    audioBitrate: 64,
+    encoderPreset: 'fast',
+    lowBandwidthMode: true,
+    crf: 26,
+    twQuality: '480p'
+  },
+  balanced: {
+    label: 'متعادل HD',
+    shortW: 720,
+    longH: 1280,
+    bitrate: 1500,
+    fps: 30,
+    audioBitrate: 96,
+    encoderPreset: 'fast',
+    lowBandwidthMode: true,
+    crf: 24,
+    twQuality: '720p'
+  },
+  high: {
+    label: 'کیفیت بالا (اینترنت پرسرعت)',
+    shortW: 720,
+    longH: 1280,
+    bitrate: 2500,
+    fps: 30,
+    audioBitrate: 128,
+    encoderPreset: 'veryfast',
+    lowBandwidthMode: false,
+    crf: 22,
+    twQuality: '720p'
+  }
+};
+
+function updateDataUsageEstimate() {
+  const vBit = Math.max(250, parseInt(videoBitrateInput?.value, 10) || 950);
+  const aBit = parseInt(audioBitrateSelect?.value, 10) || 64;
+  const smart = lowBandwidthModeCheckbox ? lowBandwidthModeCheckbox.checked : true;
+  const crfVal = parseInt(videoCrfInput?.value, 10) || 26;
+
+  if (videoCrfVal) videoCrfVal.textContent = String(crfVal);
+  if (crfControlRow) {
+    crfControlRow.classList.toggle('opacity-40', !smart);
+    crfControlRow.classList.toggle('pointer-events-none', !smart);
+  }
+
+  if (!estimatedDataUsage) return;
+  const maxMbPerHour = Math.round(((vBit + aBit) * 3600) / 8 / 1024);
+  if (smart) {
+    // Typical Capped-CRF scenes average ~55-75% of maxrate depending on motion
+    const lowMb = Math.round((((vBit * 0.52) + aBit) * 3600) / 8 / 1024);
+    estimatedDataUsage.textContent = `~${lowMb.toLocaleString('fa-IR')} تا ${maxMbPerHour.toLocaleString('fa-IR')} MB/ساعت`;
+  } else {
+    estimatedDataUsage.textContent = `~${maxMbPerHour.toLocaleString('fa-IR')} MB/ساعت (ثابت)`;
+  }
+}
+
+function applyBandwidthPreset(presetKey) {
+  const preset = BANDWIDTH_PRESETS[presetKey];
+  if (!preset) return;
+
+  const curW = parseInt(videoWidthInput?.value, 10) || 720;
+  const curH = parseInt(videoHeightInput?.value, 10) || 1280;
+  const isHorizontal = curW > curH;
+
+  if (videoWidthInput) videoWidthInput.value = isHorizontal ? preset.longH : preset.shortW;
+  if (videoHeightInput) videoHeightInput.value = isHorizontal ? preset.shortW : preset.longH;
+  if (videoBitrateInput) videoBitrateInput.value = preset.bitrate;
+  if (targetFpsSelect) targetFpsSelect.value = String(preset.fps);
+  if (audioBitrateSelect) audioBitrateSelect.value = String(preset.audioBitrate);
+  if (encoderPresetSelect) encoderPresetSelect.value = preset.encoderPreset;
+  if (lowBandwidthModeCheckbox) lowBandwidthModeCheckbox.checked = preset.lowBandwidthMode;
+  if (videoCrfInput) videoCrfInput.value = String(preset.crf);
+
+  // Also lower Telewebion download quality on low-bandwidth presets
+  if (activeSourceType === 'telewebion' && preset.twQuality) {
+    telewebionPreferredQuality = preset.twQuality;
+    if (
+      telewebionQualitySelect &&
+      Array.from(telewebionQualitySelect.options).some((o) => o.value === preset.twQuality)
+    ) {
+      telewebionQualitySelect.value = preset.twQuality;
+    }
+  }
+
+  updatePlayerAspectRatio();
+  updateDataUsageEstimate();
+  notifyConfigChange();
+  showToast(`پروفایل «${preset.label}» اعمال شد.`, 'success');
+}
+
+function initBandwidthPresetHandlers() {
+  bwPresetButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyBandwidthPreset(btn.getAttribute('data-bw-preset'));
+    });
+  });
+
+  [lowBandwidthModeCheckbox, audioBitrateSelect, encoderPresetSelect, videoCrfInput]
+    .filter(Boolean)
+    .forEach((el) => {
+      el.addEventListener('change', () => {
+        updateDataUsageEstimate();
+        notifyConfigChange();
+      });
+      el.addEventListener('input', () => {
+        updateDataUsageEstimate();
+        notifyConfigChange();
+      });
+    });
+
+  updateDataUsageEstimate();
 }
 
 // ====================== Form Config & Persistence ======================
@@ -1042,7 +1905,14 @@ export function getCurrentFormConfig() {
   const mergedOverlays = [...bgLayers, ...overlaysList, ...fgSceneLayers];
 
   return {
+    sourceType: activeSourceType,
     srtUrl: srtUrlInput ? srtUrlInput.value.trim() : '',
+    telewebionInput: telewebionInput ? telewebionInput.value.trim() : '',
+    telewebionQuality: telewebionQualitySelect ? telewebionQualitySelect.value : telewebionPreferredQuality,
+    telewebionChannelName: telewebionResolved?.channelName || '',
+    telewebionRemoveLogo: telewebionRemoveLogoCheckbox ? telewebionRemoveLogoCheckbox.checked : true,
+    telewebionLogoRect: { ...telewebionLogoRect },
+    delogoZones: delogoZones.map((z) => ({ ...z })),
     destinations,
     platformState: {
       rubika: { ...r, enabled: destRubikaEnable ? destRubikaEnable.checked : r.enabled },
@@ -1052,8 +1922,12 @@ export function getCurrentFormConfig() {
     instaAntiCropMargin: parseInt(ig.instaAntiCropMargin, 10) || 15,
     width: parseInt(videoWidthInput?.value, 10) || 720,
     height: parseInt(videoHeightInput?.value, 10) || 1280,
-    bitrate: parseInt(videoBitrateInput?.value, 10) || 2500,
-    fps: parseInt(targetFpsSelect?.value, 10) || 30,
+    bitrate: parseInt(videoBitrateInput?.value, 10) || 950,
+    fps: parseInt(targetFpsSelect?.value, 10) || 25,
+    audioBitrate: parseInt(audioBitrateSelect?.value, 10) || 64,
+    encoderPreset: encoderPresetSelect ? encoderPresetSelect.value : 'fast',
+    lowBandwidthMode: lowBandwidthModeCheckbox ? lowBandwidthModeCheckbox.checked : true,
+    crf: parseInt(videoCrfInput?.value, 10) || 26,
     rotation: videoRotationSelect ? videoRotationSelect.value : '0',
     scalingMode: scalingModeSelect ? scalingModeSelect.value : 'crop',
     passthrough: passthroughCheckbox ? passthroughCheckbox.checked : false,
@@ -1089,10 +1963,43 @@ function hydrateSavedSettings() {
     const cfg = JSON.parse(raw);
 
     if (cfg.srtUrl !== undefined && srtUrlInput) srtUrlInput.value = cfg.srtUrl;
+    if (cfg.telewebionInput !== undefined && telewebionInput) telewebionInput.value = cfg.telewebionInput;
+    if (cfg.telewebionQuality !== undefined) {
+      telewebionPreferredQuality = cfg.telewebionQuality || '720p';
+      if (telewebionQualitySelect && Array.from(telewebionQualitySelect.options).some((o) => o.value === telewebionPreferredQuality)) {
+        telewebionQualitySelect.value = telewebionPreferredQuality;
+      }
+    }
+    if (cfg.telewebionRemoveLogo !== undefined && telewebionRemoveLogoCheckbox) {
+      telewebionRemoveLogoCheckbox.checked = Boolean(cfg.telewebionRemoveLogo);
+    }
+    if (cfg.telewebionLogoRect && typeof cfg.telewebionLogoRect === 'object') {
+      telewebionLogoRect = {
+        ...DEFAULT_TW_LOGO_RECT,
+        ...cfg.telewebionLogoRect
+      };
+    }
+    if (Array.isArray(cfg.delogoZones)) {
+      delogoZones = cfg.delogoZones;
+    }
+    syncTelewebionLogoUI();
+    renderDelogoZonesList();
+    if (cfg.sourceType === 'telewebion') {
+      setSourceType('telewebion', false);
+    } else {
+      setSourceType('srt', false);
+    }
     if (cfg.width !== undefined && videoWidthInput) videoWidthInput.value = cfg.width;
     if (cfg.height !== undefined && videoHeightInput) videoHeightInput.value = cfg.height;
     if (cfg.bitrate !== undefined && videoBitrateInput) videoBitrateInput.value = cfg.bitrate;
     if (cfg.fps !== undefined && targetFpsSelect) targetFpsSelect.value = cfg.fps;
+    if (cfg.audioBitrate !== undefined && audioBitrateSelect) audioBitrateSelect.value = String(cfg.audioBitrate);
+    if (cfg.encoderPreset !== undefined && encoderPresetSelect) encoderPresetSelect.value = cfg.encoderPreset;
+    if (cfg.lowBandwidthMode !== undefined && lowBandwidthModeCheckbox) {
+      lowBandwidthModeCheckbox.checked = Boolean(cfg.lowBandwidthMode);
+    }
+    if (cfg.crf !== undefined && videoCrfInput) videoCrfInput.value = String(cfg.crf);
+    updateDataUsageEstimate();
     if (cfg.rotation !== undefined && videoRotationSelect) videoRotationSelect.value = cfg.rotation;
     if (cfg.scalingMode !== undefined && scalingModeSelect) scalingModeSelect.value = cfg.scalingMode;
     if (cfg.passthrough !== undefined && passthroughCheckbox) {
@@ -1152,6 +2059,8 @@ export function initStudioControls() {
   updatePlatformSummaries();
   initPlatformModalHandlers();
   initSceneEditorModal();
+  initTelewebionHandlers();
+  initBandwidthPresetHandlers();
 
   if (addNewOverlayBtn) {
     addNewOverlayBtn.addEventListener('click', () => {
@@ -1217,10 +2126,12 @@ export function initStudioControls() {
     .forEach((el) => {
       el.addEventListener('change', () => {
         updatePlayerAspectRatio();
+        updateDataUsageEstimate();
         notifyConfigChange();
       });
       el.addEventListener('input', () => {
         updatePlayerAspectRatio();
+        updateDataUsageEstimate();
         notifyConfigChange();
       });
     });

@@ -1,5 +1,5 @@
 // Live Studio PWA Service Worker
-const CACHE_NAME = 'live-studio-shell-v4';
+const CACHE_NAME = 'live-studio-shell-v14';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',

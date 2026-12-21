@@ -2,6 +2,8 @@
 import { showToast, showConfirmModal, escapeHtml } from './ui.js';
 
 const previewVideo = document.getElementById('previewVideo');
+const playerWrapper = document.getElementById('playerWrapper');
+const twPreviewMask = document.getElementById('twPreviewMask');
 const playerPlaceholder = document.getElementById('playerPlaceholder');
 const placeholderTitle = document.getElementById('placeholderTitle');
 const placeholderDesc = document.getElementById('placeholderDesc');
@@ -26,9 +28,88 @@ const modalCloseActionBtn = document.getElementById('modalCloseActionBtn');
 let hlsInstance = null;
 let hlsRetryTimer = null;
 let statusGetter = () => 'idle';
+let previewMode = 'studio'; // 'studio' | 'telewebion'
+let externalPreviewUrl = '';
+let externalPreviewLabel = '';
+let onExternalPreviewChange = () => {};
+let twMaskState = {
+  enabled: true,
+  rect: { wPct: 4.4, hPct: 5.0, rightPct: 1.5, bottomPct: 2.4 }
+};
+
+export function setTelewebionMaskConfig(enabled, rect) {
+  twMaskState.enabled = Boolean(enabled);
+  if (rect && typeof rect === 'object') {
+    twMaskState.rect = {
+      wPct: parseFloat(rect.wPct ?? 4.4) || 4.4,
+      hPct: parseFloat(rect.hPct ?? 5.0) || 5.0,
+      rightPct: parseFloat(rect.rightPct ?? 1.5) || 1.5,
+      bottomPct: parseFloat(rect.bottomPct ?? 2.4) || 2.4
+    };
+  }
+  applyTelewebionPreviewMask();
+}
+
+function applyTelewebionPreviewMask() {
+  if (!twPreviewMask || !previewVideo || !playerWrapper) return;
+  if (
+    previewMode !== 'telewebion' ||
+    !twMaskState.enabled ||
+    !previewVideo.videoWidth ||
+    !previewVideo.videoHeight
+  ) {
+    twPreviewMask.classList.add('hidden');
+    return;
+  }
+
+  const wrapW = previewVideo.clientWidth || playerWrapper.clientWidth;
+  const wrapH = previewVideo.clientHeight || playerWrapper.clientHeight;
+  if (!wrapW || !wrapH) {
+    twPreviewMask.classList.add('hidden');
+    return;
+  }
+
+  const videoRatio = previewVideo.videoWidth / previewVideo.videoHeight;
+  const wrapRatio = wrapW / wrapH;
+
+  let renderW = wrapW;
+  let renderH = wrapH;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  if (videoRatio > wrapRatio) {
+    renderW = wrapW;
+    renderH = wrapW / videoRatio;
+    offsetY = (wrapH - renderH) / 2;
+  } else {
+    renderH = wrapH;
+    renderW = wrapH * videoRatio;
+    offsetX = (wrapW - renderW) / 2;
+  }
+
+  const { wPct, hPct, rightPct, bottomPct } = twMaskState.rect;
+  const maskW = renderW * (wPct / 100);
+  const maskH = renderH * (hPct / 100);
+  const left = offsetX + renderW * (1 - rightPct / 100 - wPct / 100);
+  const top = offsetY + renderH * (1 - bottomPct / 100 - hPct / 100);
+
+  twPreviewMask.style.width = `${Math.max(4, maskW)}px`;
+  twPreviewMask.style.height = `${Math.max(4, maskH)}px`;
+  twPreviewMask.style.left = `${left}px`;
+  twPreviewMask.style.top = `${top}px`;
+  twPreviewMask.classList.remove('hidden');
+}
 
 export function bindStatusGetter(fn) {
   statusGetter = fn;
+}
+
+export function bindExternalPreviewChangeCallback(fn) {
+  onExternalPreviewChange = fn;
+}
+
+export function getPreviewMode() {
+  return previewMode;
 }
 
 export function isHlsActive() {
@@ -40,8 +121,19 @@ export function isPreviewEnabled() {
 }
 
 export function updatePlayerAspectRatio() {
+  if (previewMode === 'telewebion') {
+    if (previewVideo) previewVideo.classList.add('is-contain');
+    if (phoneAspectTag) {
+      phoneAspectTag.textContent = externalPreviewLabel || 'تلوبیون (۱۶:۹ زنده)';
+    }
+    return;
+  }
+
   const w = parseInt(videoWidthInput?.value, 10) || 720;
   const h = parseInt(videoHeightInput?.value, 10) || 1280;
+  if (previewVideo) {
+    previewVideo.classList.toggle('is-contain', w > h);
+  }
   if (phoneAspectTag) {
     phoneAspectTag.textContent = w < h ? `${w}×${h} (عمودی ۹:۱۶)` : `${w}×${h} (افقی ۱۶:۹)`;
   }
@@ -92,6 +184,15 @@ export async function initHlsPreview() {
     return;
   }
 
+  // Starting studio relay preview exits external Telewebion monitor mode
+  if (previewMode === 'telewebion') {
+    previewMode = 'studio';
+    externalPreviewUrl = '';
+    externalPreviewLabel = '';
+    onExternalPreviewChange(false);
+    applyTelewebionPreviewMask();
+  }
+
   updatePlayerAspectRatio();
   if (previewVideo) previewVideo.muted = true;
 
@@ -138,7 +239,7 @@ export async function initHlsPreview() {
           case window.Hls.ErrorTypes.NETWORK_ERROR:
             if (hlsRetryTimer) clearTimeout(hlsRetryTimer);
             hlsRetryTimer = setTimeout(() => {
-              if (hlsInstance && (statusGetter() === 'live' || statusGetter() === 'connecting')) {
+              if (hlsInstance && previewMode === 'studio' && (statusGetter() === 'live' || statusGetter() === 'connecting')) {
                 hlsInstance.startLoad();
               }
             }, 1500);
@@ -156,11 +257,111 @@ export async function initHlsPreview() {
     });
   } else if (previewVideo && previewVideo.canPlayType('application/vnd.apple.mpegurl')) {
     previewVideo.src = streamSrc;
-    previewVideo.addEventListener('loadedmetadata', () => {
+    previewVideo.addEventListener(
+      'loadedmetadata',
+      () => {
+        previewVideo.play().catch(() => {});
+        hidePlaceholder();
+        if (unmuteBtn) unmuteBtn.classList.remove('hidden');
+      },
+      { once: true }
+    );
+  }
+}
+
+export function startExternalPreview(proxyUrl, channelLabel = 'تلوبیون زنده') {
+  if (!proxyUrl) return;
+
+  if (hlsInstance) {
+    hlsInstance.destroy();
+    hlsInstance = null;
+  }
+  if (hlsRetryTimer) {
+    clearTimeout(hlsRetryTimer);
+    hlsRetryTimer = null;
+  }
+
+  previewMode = 'telewebion';
+  externalPreviewUrl = proxyUrl;
+  externalPreviewLabel = channelLabel;
+  onExternalPreviewChange(true);
+
+  if (togglePreviewCheckbox) togglePreviewCheckbox.checked = true;
+  updatePlayerAspectRatio();
+
+  showPlaceholder('در حال اتصال به تلوبیون...', `در حال دریافت پخش زنده ${channelLabel}...`);
+
+  if (previewVideo) {
+    previewVideo.muted = true;
+  }
+
+  const streamSrc = proxyUrl.includes('?') ? `${proxyUrl}&_t=${Date.now()}` : `${proxyUrl}?_t=${Date.now()}`;
+
+  if (window.Hls && window.Hls.isSupported()) {
+    hlsInstance = new window.Hls({
+      lowLatencyMode: false,
+      backBufferLength: 10,
+      maxBufferLength: 16,
+      liveSyncDurationCount: 3,
+      liveMaxLatencyDurationCount: 7,
+      manifestLoadingMaxRetry: 8,
+      manifestLoadingRetryDelay: 1200,
+      fragLoadingMaxRetry: 6,
+      fragLoadingRetryDelay: 1000
+    });
+
+    hlsInstance.loadSource(streamSrc);
+    hlsInstance.attachMedia(previewVideo);
+
+    hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
       previewVideo.play().catch(() => {});
       hidePlaceholder();
       if (unmuteBtn) unmuteBtn.classList.remove('hidden');
     });
+
+    hlsInstance.on(window.Hls.Events.ERROR, (_, data) => {
+      if (data.fatal && previewMode === 'telewebion') {
+        switch (data.type) {
+          case window.Hls.ErrorTypes.NETWORK_ERROR:
+            if (hlsRetryTimer) clearTimeout(hlsRetryTimer);
+            hlsRetryTimer = setTimeout(() => {
+              if (hlsInstance && previewMode === 'telewebion') {
+                hlsInstance.startLoad();
+              }
+            }, 1800);
+            break;
+          case window.Hls.ErrorTypes.MEDIA_ERROR:
+            hlsInstance.recoverMediaError();
+            break;
+          default:
+            showPlaceholder('خطا در پخش تلوبیون', 'پخش این شبکه متوقف شد. دکمه تازه‌سازی را بزنید یا کیفیت دیگری انتخاب کنید.');
+            break;
+        }
+      }
+    });
+  } else if (previewVideo && previewVideo.canPlayType('application/vnd.apple.mpegurl')) {
+    previewVideo.src = streamSrc;
+    previewVideo.addEventListener(
+      'loadedmetadata',
+      () => {
+        previewVideo.play().catch(() => {});
+        hidePlaceholder();
+        if (unmuteBtn) unmuteBtn.classList.remove('hidden');
+      },
+      { once: true }
+    );
+  }
+}
+
+export function stopExternalPreview() {
+  const wasExternal = previewMode === 'telewebion';
+  previewMode = 'studio';
+  externalPreviewUrl = '';
+  externalPreviewLabel = '';
+  if (wasExternal) {
+    onExternalPreviewChange(false);
+    destroyHlsPreview();
+    updatePlayerAspectRatio();
   }
 }
 
@@ -180,9 +381,10 @@ export function destroyHlsPreview() {
   }
   showPlaceholder(
     'پخش زنده غیرفعال است',
-    'برای پخش پیش‌نمایش در موبایل، آدرس ورودی را مشخص کرده و دکمه شروع لایو را بزنید.'
+    'برای پخش پیش‌نمایش در موبایل، آدرس ورودی یا کانال تلوبیون را مشخص کنید.'
   );
   if (unmuteBtn) unmuteBtn.classList.add('hidden');
+  applyTelewebionPreviewMask();
 }
 
 // ====================== Recordings List & In-Browser Modal ======================
@@ -206,10 +408,13 @@ export async function fetchRecordings() {
             });
 
             return `
-              <div class="flex flex-wrap sm:flex-nowrap items-center justify-between p-2 rounded-xl bg-white border border-brand-border gap-2">
-                <div class="min-w-0 flex-1">
-                  <span class="font-mono-code font-bold text-xs text-brand-950 block truncate">${escapeHtml(r.filename)}</span>
-                  <span class="text-[10px] text-brand-700 font-mono-code font-bold">${r.sizeMb} MB • ${dateStr}</span>
+              <div class="flex flex-wrap sm:flex-nowrap items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-white border border-brand-border gap-2.5 transition-colors">
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <span dir="ltr" class="font-mono-code font-bold text-[11.5px] text-brand-950 block truncate text-left" title="${escapeHtml(r.filename)}">${escapeHtml(r.filename)}</span>
+                  <div class="flex items-center gap-2 text-[10.5px] text-slate-500 font-medium">
+                    <span dir="ltr" class="font-mono-code font-bold text-brand-800 bg-brand-tint px-1.5 py-0.5 rounded">${r.sizeMb} MB</span>
+                    <span>${dateStr}</span>
+                  </div>
                 </div>
 
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -288,7 +493,14 @@ export function initPreviewAndRecordings() {
     previewVideo.addEventListener('playing', () => {
       hidePlaceholder();
       if (unmuteBtn) unmuteBtn.classList.remove('hidden');
+      applyTelewebionPreviewMask();
     });
+    previewVideo.addEventListener('loadedmetadata', applyTelewebionPreviewMask);
+    previewVideo.addEventListener('resize', applyTelewebionPreviewMask);
+  }
+  window.addEventListener('resize', applyTelewebionPreviewMask);
+  if (playerWrapper && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(applyTelewebionPreviewMask).observe(playerWrapper);
   }
 
   if (unmuteBtn) {
@@ -305,17 +517,29 @@ export function initPreviewAndRecordings() {
   if (forceReloadPreviewBtn) {
     forceReloadPreviewBtn.addEventListener('click', () => {
       showToast('در حال تازه‌سازی فید پیش‌نمایش...', 'info');
-      destroyHlsPreview();
-      setTimeout(initHlsPreview, 400);
+      if (previewMode === 'telewebion' && externalPreviewUrl) {
+        startExternalPreview(externalPreviewUrl, externalPreviewLabel);
+      } else {
+        destroyHlsPreview();
+        setTimeout(initHlsPreview, 400);
+      }
     });
   }
 
   if (togglePreviewCheckbox) {
     togglePreviewCheckbox.addEventListener('change', () => {
       if (togglePreviewCheckbox.checked) {
-        if (statusGetter() === 'live') initHlsPreview();
+        if (previewMode === 'telewebion' && externalPreviewUrl) {
+          startExternalPreview(externalPreviewUrl, externalPreviewLabel);
+        } else if (statusGetter() === 'live') {
+          initHlsPreview();
+        }
       } else {
-        destroyHlsPreview();
+        if (previewMode === 'telewebion') {
+          stopExternalPreview();
+        } else {
+          destroyHlsPreview();
+        }
       }
     });
   }

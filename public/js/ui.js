@@ -44,10 +44,10 @@ const TOAST_ICONS = {
 };
 
 const TOAST_STYLES = {
-  success: 'bg-white/95 border-emerald-200 text-slate-800 shadow-emerald-900/10',
-  error: 'bg-white/95 border-rose-200 text-slate-800 shadow-rose-900/10',
-  warning: 'bg-white/95 border-amber-200 text-slate-800 shadow-amber-900/10',
-  info: 'bg-white/95 border-brand-border text-slate-800 shadow-brand/10'
+  success: 'bg-white border-emerald-200 text-slate-900 shadow-lg shadow-slate-900/8',
+  error: 'bg-white border-rose-200 text-slate-900 shadow-lg shadow-slate-900/8',
+  warning: 'bg-white border-amber-200 text-slate-900 shadow-lg shadow-slate-900/8',
+  info: 'bg-white border-brand-border text-slate-900 shadow-lg shadow-slate-900/8'
 };
 
 const TOAST_ACCENTS = {
@@ -66,7 +66,7 @@ export function showToast(message, type = 'info', actionBtn = null) {
   const accentCls = TOAST_ACCENTS[type] || TOAST_ACCENTS.info;
   const iconSvg = TOAST_ICONS[type] || TOAST_ICONS.info;
 
-  toast.className = `toast-item backdrop-blur-xl p-3 rounded-2xl border text-xs font-semibold shadow-xl flex items-center justify-between gap-2.5 pointer-events-auto transition-all duration-300 transform translate-y-2 opacity-0 ${styleCls}`;
+  toast.className = `toast-item p-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2.5 pointer-events-auto transition-all duration-300 transform translate-y-2 opacity-0 ${styleCls}`;
 
   let actionHtml = '';
   if (actionBtn) {

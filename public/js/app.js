@@ -10,6 +10,7 @@ import {
 } from './ui.js';
 import {
   bindStatusGetter,
+  getPreviewMode,
   isHlsActive,
   isPreviewEnabled,
   updatePlayerAspectRatio,
@@ -21,6 +22,7 @@ import {
 } from './preview.js';
 import {
   bindConfigMutatedCallback,
+  bindSceneAppliedLiveCallback,
   getCurrentFormConfig,
   saveActiveSettingsToStorage,
   initStudioControls
@@ -63,6 +65,7 @@ const clearLogsBtn = document.getElementById('clearLogsBtn');
 const logCountBadge = document.getElementById('logCountBadge');
 
 let currentStatus = 'idle';
+let previousStatus = 'idle';
 let isManualRecordingActive = false;
 let lastLogSignature = '';
 
@@ -90,6 +93,7 @@ function updatePlatformBadge(badgeEl, status) {
 }
 
 function updateUI(data) {
+  previousStatus = currentStatus;
   currentStatus = data.state;
 
   if (ffmpegBadge && ffmpegDot && ffmpegText) {
@@ -122,7 +126,13 @@ function updateUI(data) {
     if (stopBtn) stopBtn.disabled = false;
     if (restartLiveBtn) restartLiveBtn.classList.remove('hidden');
 
-    if (!isHlsActive() && isPreviewEnabled() && data.previewActive) {
+    const justWentLive = previousStatus !== 'live';
+    if (
+      isPreviewEnabled() &&
+      data.previewActive &&
+      ((!isHlsActive() && getPreviewMode() !== 'telewebion') ||
+        (justWentLive && getPreviewMode() === 'telewebion'))
+    ) {
       initHlsPreview();
     }
   } else if (data.state === 'connecting') {
@@ -138,11 +148,19 @@ function updateUI(data) {
     if (stopBtn) stopBtn.disabled = false;
     if (restartLiveBtn) restartLiveBtn.classList.add('hidden');
 
-    showPlaceholder('در حال برقراری سیگنال لایو...', 'در حال اتصال به ورودی SRT و آماده‌سازی فید پخش زنده...');
+    if (getPreviewMode() !== 'telewebion') {
+      const isTw = data.activeConfig && data.activeConfig.sourceType === 'telewebion';
+      showPlaceholder(
+        'در حال برقراری سیگنال لایو...',
+        isTw
+          ? 'در حال اتصال به پخش زنده تلوبیون و آماده‌سازی فید خروجی...'
+          : 'در حال اتصال به ورودی SRT و آماده‌سازی فید پخش زنده...'
+      );
+    }
   } else if (data.state === 'stopping') {
     if (statusPill) {
       statusPill.className =
-        'flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 border border-rose-300 text-rose-800';
+        'flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 border border-rose-400/50 text-rose-100';
     }
     if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-rose-500 animate-pulse';
     if (statusLabel) statusLabel.textContent = 'در حال توقف...';
@@ -150,12 +168,14 @@ function updateUI(data) {
     if (startBtn) startBtn.disabled = true;
     if (stopBtn) stopBtn.disabled = true;
     if (restartLiveBtn) restartLiveBtn.classList.add('hidden');
-    destroyHlsPreview();
-    showPlaceholder('در حال توقف استریم...', 'پردازش در حال بستن اتصالات می‌باشد.');
+    if (getPreviewMode() !== 'telewebion') {
+      destroyHlsPreview();
+      showPlaceholder('در حال توقف استریم...', 'پردازش در حال بستن اتصالات می‌باشد.');
+    }
   } else if (data.state === 'error') {
     if (statusPill) {
       statusPill.className =
-        'flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 border border-rose-300 text-rose-800';
+        'flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 border border-rose-400/50 text-rose-100';
     }
     if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-rose-500';
     if (statusLabel) statusLabel.textContent = 'خطا در لایو';
@@ -166,12 +186,14 @@ function updateUI(data) {
     }
     if (stopBtn) stopBtn.disabled = true;
     if (restartLiveBtn) restartLiveBtn.classList.add('hidden');
-    destroyHlsPreview();
-    showPlaceholder('سیگنال استریم قطع شد', data.statusText || 'ارتباط با ورودی SRT یا مقصد استریم با خطا مواجه شد.');
+    if (getPreviewMode() !== 'telewebion') {
+      destroyHlsPreview();
+      showPlaceholder('سیگنال استریم قطع شد', data.statusText || 'ارتباط با ورودی یا مقصد استریم با خطا مواجه شد.');
+    }
   } else {
     if (statusPill) {
       statusPill.className =
-        'flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100/90 border border-brand-border text-slate-700';
+        'flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 border border-white/20 text-slate-100 transition-all duration-200';
     }
     if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-slate-400';
     if (statusLabel) statusLabel.textContent = 'آماده';
@@ -182,7 +204,9 @@ function updateUI(data) {
     }
     if (stopBtn) stopBtn.disabled = true;
     if (restartLiveBtn) restartLiveBtn.classList.add('hidden');
-    destroyHlsPreview();
+    if (getPreviewMode() !== 'telewebion') {
+      destroyHlsPreview();
+    }
   }
 
   if (data.destinationsStatus) {
@@ -216,7 +240,7 @@ function updateUI(data) {
   if (data.stats) {
     if (statFps) statFps.textContent = `${data.stats.fps || 0} FPS`;
     if (statBitrate) statBitrate.textContent = data.stats.bitrate || '0 kbps';
-    if (statDrop) statDrop.textContent = (data.stats.drop || 0).toLocaleString('fa-IR');
+    if (statDrop) statDrop.textContent = String(data.stats.drop || 0);
   }
 
   if (Array.isArray(data.logs) && data.logs.length > 0 && terminalBox) {
@@ -246,15 +270,23 @@ function initActions() {
     startBtn.addEventListener('click', async () => {
       const config = getCurrentFormConfig();
 
-      if (!config.srtUrl) {
-        showToast('آدرس فید ورودی SRT الزامی است.', 'warning');
-        if (srtUrlInput) srtUrlInput.focus();
-        return;
-      }
-      if (!config.srtUrl.toLowerCase().startsWith('srt://')) {
-        showToast('آدرس ورودی باید با srt:// آغاز شود.', 'warning');
-        if (srtUrlInput) srtUrlInput.focus();
-        return;
+      if (config.sourceType === 'telewebion') {
+        if (!config.telewebionInput) {
+          showToast('ابتدا یک شبکه تلوبیون انتخاب کنید یا لینک آن را وارد نمایید.', 'warning');
+          document.getElementById('telewebionInput')?.focus();
+          return;
+        }
+      } else {
+        if (!config.srtUrl) {
+          showToast('آدرس فید ورودی SRT الزامی است.', 'warning');
+          if (srtUrlInput) srtUrlInput.focus();
+          return;
+        }
+        if (!config.srtUrl.toLowerCase().startsWith('srt://')) {
+          showToast('آدرس ورودی باید با srt:// آغاز شود.', 'warning');
+          if (srtUrlInput) srtUrlInput.focus();
+          return;
+        }
       }
 
       const hasValidDest = config.destinations.some((d) => d.enabled && d.streamUrl && d.streamKey);
@@ -280,9 +312,11 @@ function initActions() {
           startBtn.disabled = false;
           if (startBtnText) startBtnText.textContent = 'شروع ارسال لایو';
         } else {
-          showToast('ارسال استریم با موفقیت آغاز شد.', 'success');
+          showToast(result.message || 'ارسال استریم با موفقیت آغاز شد.', 'success');
           pollStatus();
-          setTimeout(initHlsPreview, 2500);
+          if (getPreviewMode() !== 'telewebion') {
+            setTimeout(initHlsPreview, 2500);
+          }
         }
       } catch (err) {
         showToast(`خطای ارتباط: ${err.message}`, 'error');
@@ -427,6 +461,13 @@ window.addEventListener('DOMContentLoaded', () => {
   bindConfigMutatedCallback(() => {
     if (currentStatus === 'live' && restartLiveBtn) {
       restartLiveBtn.classList.remove('hidden');
+    }
+  });
+  bindSceneAppliedLiveCallback(() => {
+    pollStatus();
+    if (getPreviewMode() !== 'telewebion') {
+      destroyHlsPreview();
+      setTimeout(initHlsPreview, 2200);
     }
   });
 
