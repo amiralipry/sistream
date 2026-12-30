@@ -6,6 +6,7 @@ import {
   colorizeLog,
   initPWA,
   initMobileNavigation,
+  initChromeInteractions,
   initPasswordToggles
 } from './ui.js';
 import {
@@ -25,8 +26,14 @@ import {
   bindSceneAppliedLiveCallback,
   getCurrentFormConfig,
   saveActiveSettingsToStorage,
-  initStudioControls
+  initStudioControls,
+  selectSceneByIndex
 } from './studio.js';
+import {
+  initProFeatures,
+  bindProCallbacks,
+  updateProStatusUI
+} from './features.js';
 
 const srtUrlInput = document.getElementById('srtUrl');
 const destRubikaStatusBadge = document.getElementById('destRubikaStatusBadge');
@@ -69,25 +76,80 @@ let previousStatus = 'idle';
 let isManualRecordingActive = false;
 let lastLogSignature = '';
 
+function syncHealthRailsAndDots(data) {
+  const rOn = Boolean(document.getElementById('destRubikaEnable')?.checked);
+  const iOn = Boolean(document.getElementById('destInstaEnable')?.checked);
+  const yOn = Boolean(document.getElementById('destYouTubeEnable')?.checked);
+  const activeCount = [rOn, iOn, yOn].filter(Boolean).length;
+
+  const dotRubika = document.getElementById('dotRubika');
+  const dotInsta = document.getElementById('dotInsta');
+  const dotYouTube = document.getElementById('dotYouTube');
+  if (dotRubika) dotRubika.classList.toggle('is-lime', rOn);
+  if (dotInsta) dotInsta.classList.toggle('is-lime', iOn);
+  if (dotYouTube) dotYouTube.classList.toggle('is-lime', yOn);
+
+  const railDestFill = document.getElementById('railDestinationsFill');
+  const railDestLabel = document.getElementById('railDestLabel');
+  if (railDestFill) railDestFill.style.width = `${Math.round((activeCount / 3) * 100)}%`;
+  if (railDestLabel) railDestLabel.textContent = `${activeCount} / 3`;
+
+  const railStabilityFill = document.getElementById('railStabilityFill');
+  const railFeedLabel = document.getElementById('railFeedLabel');
+  const railBitrateFill = document.getElementById('railBitrateFill');
+  const railBitrateLabel = document.getElementById('railBitrateLabel');
+
+  if (data) {
+    const fps = parseFloat(data.stats?.fps) || 0;
+    const drops = parseInt(data.stats?.drop, 10) || 0;
+    if (railStabilityFill && railFeedLabel) {
+      if (data.state === 'live') {
+        const stability = Math.max(25, Math.min(100, 100 - Math.min(drops, 60)));
+        railStabilityFill.style.width = `${stability}%`;
+        railFeedLabel.textContent = 'زنده';
+      } else if (data.state === 'connecting') {
+        railStabilityFill.style.width = '55%';
+        railFeedLabel.textContent = 'در حال اتصال';
+      } else if (data.state === 'error') {
+        railStabilityFill.style.width = '18%';
+        railFeedLabel.textContent = 'خطا';
+      } else {
+        railStabilityFill.style.width = '72%';
+        railFeedLabel.textContent = 'آماده';
+      }
+    }
+    if (railBitrateFill && railBitrateLabel) {
+      if (data.state === 'live' && fps > 0) {
+        const ratio = Math.max(20, Math.min(100, Math.round((fps / 30) * 100)));
+        railBitrateFill.style.width = `${ratio}%`;
+        railBitrateLabel.textContent = `${ratio}%`;
+      } else {
+        railBitrateFill.style.width = data.state === 'connecting' ? '42%' : '22%';
+        railBitrateLabel.textContent = data.state === 'connecting' ? '...' : '0%';
+      }
+    }
+  }
+}
+
 function updatePlatformBadge(badgeEl, status) {
   if (!badgeEl) return;
   if (status === 'live') {
     badgeEl.className =
-      'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 flex items-center gap-1 shadow-sm';
+      'platform-badge-slot px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#85ced1] text-[#0e1318] border border-[#85ced1] flex items-center gap-1';
     badgeEl.innerHTML =
-      '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span><span>متصل (زنده)</span>';
+      '<span class="w-1.5 h-1.5 rounded-full bg-[#0e1318] animate-pulse"></span><span>زنده</span>';
   } else if (status === 'connecting') {
     badgeEl.className =
-      'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-300 flex items-center gap-1 shadow-sm';
+      'platform-badge-slot px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#f2b84b]/20 text-[#f2b84b] border border-[#f2b84b]/40 flex items-center gap-1';
     badgeEl.innerHTML =
-      '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping"></span><span>در حال برقراری</span>';
+      '<span class="w-1.5 h-1.5 rounded-full bg-[#f2b84b] animate-ping"></span><span>در اتصال</span>';
   } else if (status === 'error') {
     badgeEl.className =
-      'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-300 flex items-center gap-1 shadow-sm';
-    badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span><span>قطع ارتباط</span>';
+      'platform-badge-slot px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1';
+    badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span><span>قطع</span>';
   } else {
     badgeEl.className =
-      'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1';
+      'platform-badge-slot px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-[#c9d1dc] border border-white/10 flex items-center gap-1';
     badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span><span>غیرفعال</span>';
   }
 }
@@ -98,13 +160,13 @@ function updateUI(data) {
 
   if (ffmpegBadge && ffmpegDot && ffmpegText) {
     if (data.ffmpegInstalled) {
-      ffmpegBadge.classList.remove('text-rose-600');
-      ffmpegBadge.classList.add('text-emerald-700');
-      ffmpegDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
+      ffmpegBadge.classList.remove('text-rose-400');
+      ffmpegBadge.classList.add('text-[#d4dbe5]');
+      ffmpegDot.className = 'w-1.5 h-1.5 rounded-full bg-[#85ced1]';
       ffmpegText.textContent = 'موتور آماده';
     } else {
-      ffmpegBadge.classList.remove('text-emerald-700');
-      ffmpegBadge.classList.add('text-rose-600');
+      ffmpegBadge.classList.remove('text-[#d4dbe5]');
+      ffmpegBadge.classList.add('text-rose-400');
       ffmpegDot.className = 'w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse';
       ffmpegText.textContent = 'بدون FFmpeg';
     }
@@ -115,10 +177,13 @@ function updateUI(data) {
   if (data.state === 'live') {
     if (statusPill) {
       statusPill.className =
-        'flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 border border-emerald-300 text-emerald-800';
+        'flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-extrabold bg-[#85ced1] border border-[#85ced1] text-[#0e1318]';
     }
-    if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-emerald-500';
-    if (statusPing) statusPing.classList.remove('hidden');
+    if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-[#0e1318]';
+    if (statusPing) {
+      statusPing.className = 'absolute inline-flex h-full w-full rounded-full bg-[#0e1318] opacity-50 animate-ping';
+      statusPing.classList.remove('hidden');
+    }
     if (statusLabel) statusLabel.textContent = 'پخش زنده';
 
     if (startBtn) startBtn.disabled = true;
@@ -138,9 +203,9 @@ function updateUI(data) {
   } else if (data.state === 'connecting') {
     if (statusPill) {
       statusPill.className =
-        'flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 border border-amber-300 text-amber-800';
+        'flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-[#f2b84b]/20 border border-[#f2b84b]/50 text-[#f2b84b]';
     }
-    if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-amber-500 animate-ping';
+    if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-[#f2b84b] animate-ping';
     if (statusLabel) statusLabel.textContent = 'در حال اتصال...';
 
     if (startBtn) startBtn.disabled = true;
@@ -157,10 +222,22 @@ function updateUI(data) {
           : 'در حال اتصال به ورودی SRT و آماده‌سازی فید پخش زنده...'
       );
     }
+  } else if (data.state === 'failover') {
+    if (statusPill) {
+      statusPill.className =
+        'flex items-center gap-1.5 px-3 py-1 rounded-full text-[10.5px] font-bold bg-[#FFE46B] border border-[#FFE46B] text-[#15191f]';
+    }
+    if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-[#15191f] animate-ping';
+    if (statusLabel) statusLabel.textContent = 'پرده پشتیبان';
+
+    if (startBtn) startBtn.disabled = true;
+    if (startBtnText) startBtnText.textContent = 'در حال بازگشت...';
+    if (stopBtn) stopBtn.disabled = false;
+    if (restartLiveBtn) restartLiveBtn.classList.remove('hidden');
   } else if (data.state === 'stopping') {
     if (statusPill) {
       statusPill.className =
-        'flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 border border-rose-400/50 text-rose-100';
+        'flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-rose-500/20 border border-rose-400/50 text-rose-100';
     }
     if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-rose-500 animate-pulse';
     if (statusLabel) statusLabel.textContent = 'در حال توقف...';
@@ -175,7 +252,7 @@ function updateUI(data) {
   } else if (data.state === 'error') {
     if (statusPill) {
       statusPill.className =
-        'flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 border border-rose-400/50 text-rose-100';
+        'flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-rose-500/20 border border-rose-400/50 text-rose-100';
     }
     if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-rose-500';
     if (statusLabel) statusLabel.textContent = 'خطا در لایو';
@@ -193,7 +270,7 @@ function updateUI(data) {
   } else {
     if (statusPill) {
       statusPill.className =
-        'flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 border border-white/20 text-slate-100 transition-all duration-200';
+        'flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-[#171e26] border border-white/15 text-[#e8ecf2] transition-all duration-200';
     }
     if (statusDot) statusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-slate-400';
     if (statusLabel) statusLabel.textContent = 'آماده';
@@ -218,22 +295,25 @@ function updateUI(data) {
   isManualRecordingActive = Boolean(data.isManualRecording);
   if (instantRecordBtn && manualRecordBadge && manualRecordTimer) {
     if (isManualRecordingActive) {
-      instantRecordBtn.className = 'btn-brand-rose px-3.5 py-1.5 text-xs font-bold rounded-xl flex items-center gap-1.5';
+      instantRecordBtn.className = 'btn-brand-rose px-4 py-2 text-xs font-bold rounded-full flex items-center gap-1.5';
       if (instantRecordBtnText) instantRecordBtnText.textContent = 'توقف و ذخیره ضبط';
       manualRecordBadge.className =
-        'text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 animate-pulse';
+        'text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 animate-pulse';
       manualRecordBadge.textContent = 'در حال ضبط...';
       manualRecordTimer.textContent = formatSeconds(data.manualRecordUptime || 0);
     } else {
       instantRecordBtn.className =
-        'btn-brand-primary px-3.5 py-1.5 text-xs font-bold rounded-xl flex items-center gap-1.5';
+        'btn-brand-primary px-4 py-2 text-xs font-bold rounded-full flex items-center gap-1.5';
       if (instantRecordBtnText) instantRecordBtnText.textContent = 'شروع ضبط';
       manualRecordBadge.className =
-        'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200';
+        'text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#eef1f5] text-[#4c5563] border border-[#dce1e8]';
       manualRecordBadge.textContent = 'آماده';
       manualRecordTimer.textContent = '00:00:00';
     }
   }
+
+  syncHealthRailsAndDots(data);
+  updateProStatusUI(data);
 
   if (detailedStatusText) detailedStatusText.textContent = data.statusText || 'سیستم آماده اتصال است.';
   if (statUptime) statUptime.textContent = formatSeconds(data.uptime || 0);
@@ -274,6 +354,16 @@ function initActions() {
         if (!config.telewebionInput) {
           showToast('ابتدا یک شبکه تلوبیون انتخاب کنید یا لینک آن را وارد نمایید.', 'warning');
           document.getElementById('telewebionInput')?.focus();
+          return;
+        }
+      } else if (config.sourceType === 'local_media') {
+        if (!config.localMediaFile) {
+          showToast('ابتدا یک فایل ویدیوی محلی انتخاب و بارگذاری کنید.', 'warning');
+          return;
+        }
+      } else if (config.sourceType === 'capture') {
+        if (config.captureMode === 'webcam' && !config.captureVideoDevice) {
+          showToast('ابتدا یک وب‌کم از لیست انتخاب کنید.', 'warning');
           return;
         }
       } else {
@@ -402,16 +492,21 @@ function initActions() {
           instantRecordBtn.disabled = false;
         }
       } else {
-        if (currentStatus !== 'live' && currentStatus !== 'connecting') {
+        if (currentStatus !== 'live' && currentStatus !== 'connecting' && currentStatus !== 'failover') {
           showToast('برای شروع ضبط، استریم لایو باید فعال باشد.', 'warning');
           return;
         }
         instantRecordBtn.disabled = true;
         try {
-          const res = await fetch('/api/record/start', { method: 'POST' });
+          const splitMinutes = parseInt(document.getElementById('autoSplitMinutesSelect')?.value || '0', 10) || 0;
+          const res = await fetch('/api/record/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ autoSplitMinutes: splitMinutes })
+          });
           const data = await res.json();
           if (data.success) {
-            showToast(`فرآیند ضبط آغاز شد (${data.filename}).`, 'info');
+            showToast(`ضبط ایمن MKV آغاز شد (${data.filename}).`, 'info');
           } else {
             showToast(data.message || 'خطا در شروع ضبط.', 'error');
           }
@@ -435,10 +530,10 @@ function initActions() {
         .writeText(text)
         .then(() => {
           if (copyLogsText) copyLogsText.textContent = 'کپی شد!';
-          copyLogsBtn.classList.add('bg-emerald-700', 'text-white');
+          copyLogsBtn.classList.add('!bg-[#85ced1]', '!text-[#0e1318]', '!border-[#85ced1]');
           setTimeout(() => {
             if (copyLogsText) copyLogsText.textContent = 'کپی لاگ';
-            copyLogsBtn.classList.remove('bg-emerald-700', 'text-white');
+            copyLogsBtn.classList.remove('!bg-[#85ced1]', '!text-[#0e1318]', '!border-[#85ced1]');
           }, 2000);
           showToast('لاگ‌ها در حافظه کپی شدند.', 'success');
         })
@@ -473,10 +568,23 @@ window.addEventListener('DOMContentLoaded', () => {
 
   initPWA(pollStatus);
   initMobileNavigation();
+  initChromeInteractions();
   initPasswordToggles();
   initStudioControls();
+  bindProCallbacks({
+    getStatus: () => currentStatus,
+    getConfig: () => getCurrentFormConfig(),
+    refreshRecordings: fetchRecordings,
+    onSceneHotkey: (idx) => selectSceneByIndex(idx)
+  });
+  initProFeatures();
   initPreviewAndRecordings();
   initActions();
+
+  ['destRubikaEnable', 'destInstaEnable', 'destYouTubeEnable'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', () => syncHealthRailsAndDots(null));
+  });
+  syncHealthRailsAndDots(null);
 
   updatePlayerAspectRatio();
   pollStatus();

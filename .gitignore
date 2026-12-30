@@ -20,6 +20,12 @@ test_img.png
 test_pipe.png
 public/trans_fallback.png
 
+# Desktop build & distribution artifacts
+build/
+dist/
+dist-rust/
+pryst-rust/target/
+
 # OS files
 .DS_Store
 Thumbs.db

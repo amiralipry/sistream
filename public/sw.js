@@ -1,9 +1,15 @@
-// Live Studio PWA Service Worker
-const CACHE_NAME = 'live-studio-shell-v14';
+// PrySt Studio PWA Service Worker
+const CACHE_NAME = 'pryst-studio-shell-v30-pro-headerless';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
   '/style.css',
+  '/vendor/tailwind.js',
+  '/vendor/hls.min.js',
+  '/js/windowControls.js',
+  '/js/views.js',
+  '/js/features.js',
+  '/js/iceSelect.js',
   '/js/app.js',
   '/js/ui.js',
   '/js/preview.js',
@@ -11,6 +17,7 @@ const APP_SHELL_ASSETS = [
   '/js/sceneEditor.js',
   '/manifest.json',
   '/icons/icon.svg',
+  '/icons/rubika.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png'

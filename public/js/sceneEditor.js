@@ -39,7 +39,7 @@ let onSaveHandler = null;
 let selectedLayerRef = null; // { kind: 'text' | 'image', id: string }
 
 function hexToRgba(hex, alpha = 1) {
-  const clean = (hex || '#153047').replace('#', '');
+  const clean = (hex || '#171e26').replace('#', '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
   const num = parseInt(full, 16);
   const r = (num >> 16) & 255;
@@ -55,7 +55,7 @@ export function normalizeScene(scene) {
     desc: scene.desc || '',
     isDefault: Boolean(scene.isDefault),
     sourceMode: scene.sourceMode || 'live', // 'live' | 'color' | 'image'
-    bgColor: scene.bgColor || '#153047',
+    bgColor: scene.bgColor || '#171e26',
     bgImagePath: scene.bgImagePath || '',
     bgImageFilename: scene.bgImageFilename || '',
     audioGain: scene.audioGain || '100%',
@@ -83,7 +83,7 @@ function syncSourceModePanels() {
   });
   if (bgColorPanel) bgColorPanel.classList.toggle('hidden', draftScene.sourceMode !== 'color');
   if (bgImagePanel) bgImagePanel.classList.toggle('hidden', draftScene.sourceMode !== 'image');
-  if (bgColorInput) bgColorInput.value = draftScene.bgColor || '#153047';
+  if (bgColorInput) bgColorInput.value = draftScene.bgColor || '#171e26';
   if (bgImageLabel) {
     bgImageLabel.textContent = draftScene.bgImageFilename
       ? `تصویر فعلی: ${draftScene.bgImageFilename} (برای تغییر کلیک کنید)`
@@ -157,10 +157,10 @@ function renderStagePreview() {
       const bgStyle =
         txt.style === 'plain' && bgAlpha === 0
           ? 'background:transparent;'
-          : `background:${hexToRgba(txt.bgColor || '#153047', bgAlpha)};`;
+          : `background:${hexToRgba(txt.bgColor || '#171e26', bgAlpha)};`;
       const extraBox =
         txt.style === 'lower_third'
-          ? `width:90%; border-right:${Math.max(2, Math.round(6 * scaleFactor))}px solid #10b981;`
+          ? `width:90%; border-right:${Math.max(2, Math.round(6 * scaleFactor))}px solid #85ced1;`
           : txt.style === 'badge'
           ? 'border:1px solid rgba(255,255,255,0.28);'
           : '';
@@ -303,7 +303,7 @@ function renderTextLayersInspector() {
 
             <div>
               <label class="block text-[10px] text-slate-500 mb-0.5">رنگ کادر</label>
-              <input type="color" value="${txt.bgColor || '#153047'}" class="w-full h-8 rounded-xl border border-brand-border cursor-pointer p-0.5 bg-white sc-txt-bgcolor" data-id="${txt.id}">
+              <input type="color" value="${txt.bgColor || '#171e26'}" class="w-full h-8 rounded-full border border-brand-border cursor-pointer p-0.5 bg-white sc-txt-bgcolor" data-id="${txt.id}">
             </div>
           </div>
 
@@ -618,8 +618,8 @@ async function renderSceneBackgroundPng(bgColor) {
   const ctx = canvas.getContext('2d');
 
   const grad = ctx.createRadialGradient(CANVAS_W * 0.5, CANVAS_H * 0.35, 40, CANVAS_W * 0.5, CANVAS_H * 0.5, CANVAS_H * 0.85);
-  grad.addColorStop(0, bgColor || '#153047');
-  grad.addColorStop(1, '#050b12');
+  grad.addColorStop(0, bgColor || '#171e26');
+  grad.addColorStop(1, '#0e1318');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
@@ -684,12 +684,12 @@ async function renderSceneTextsPng(textLayers) {
     const radius = txt.style === 'badge' ? boxH / 2 : 20;
 
     if (bgAlpha > 0) {
-      ctx.fillStyle = hexToRgba(txt.bgColor || '#153047', bgAlpha);
+      ctx.fillStyle = hexToRgba(txt.bgColor || '#171e26', bgAlpha);
       drawRoundedRect(ctx, boxX, boxY, boxW, boxH, radius);
       ctx.fill();
 
       if (txt.style === 'lower_third') {
-        ctx.fillStyle = '#10b981';
+        ctx.fillStyle = '#85ced1';
         drawRoundedRect(ctx, boxX + boxW - 8, boxY + 6, 8, boxH - 12, 4);
         ctx.fill();
       } else if (txt.style === 'badge') {
@@ -799,7 +799,7 @@ function addNewTextLayer(preset = {}) {
     align: preset.align || 'center',
     fontSize: preset.fontSize || 34,
     color: preset.color || '#ffffff',
-    bgColor: preset.bgColor || '#153047',
+    bgColor: preset.bgColor || '#171e26',
     bgOpacity: preset.bgOpacity ?? 85,
     xPct: preset.xPct ?? 50,
     yPct: preset.yPct ?? 82,
@@ -974,7 +974,7 @@ export function initSceneEditorModal() {
           align: 'right',
           fontSize: 30,
           color: '#ffffff',
-          bgColor: '#153047',
+          bgColor: '#171e26',
           bgOpacity: 88,
           xPct: 50,
           yPct: 84
@@ -985,15 +985,15 @@ export function initSceneEditorModal() {
           style: 'badge',
           align: 'center',
           fontSize: 26,
-          color: '#ffffff',
-          bgColor: '#e11d48',
-          bgOpacity: 95,
+          color: '#0e1318',
+          bgColor: '#85ced1',
+          bgOpacity: 96,
           xPct: 80,
           yPct: 8
         });
       } else if (tpl === 'standby') {
         draftScene.sourceMode = 'color';
-        draftScene.bgColor = '#153047';
+        draftScene.bgColor = '#171e26';
         draftScene.audioGain = '0%';
         if (audioGainSelect) audioGainSelect.value = '0%';
         syncSourceModePanels();
@@ -1003,7 +1003,7 @@ export function initSceneEditorModal() {
           align: 'center',
           fontSize: 38,
           color: '#ffffff',
-          bgColor: '#153047',
+          bgColor: '#171e26',
           bgOpacity: 0,
           xPct: 50,
           yPct: 50

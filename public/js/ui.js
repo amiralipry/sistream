@@ -23,38 +23,38 @@ export function colorizeLog(line) {
     return `<span class="text-amber-400">${escapeHtml(line)}</span>`;
   }
   if (/frame=\s*\d+/i.test(line)) {
-    return `<span class="text-emerald-400 font-medium">${escapeHtml(line)}</span>`;
+    return `<span class="text-[#85ced1] font-medium">${escapeHtml(line)}</span>`;
   }
   if (/\[سیستم\]/i.test(line)) {
-    return `<span class="text-sky-300 font-semibold">${escapeHtml(line)}</span>`;
+    return `<span class="text-[#dce4ef] font-semibold">${escapeHtml(line)}</span>`;
   }
-  return `<span class="text-slate-300">${escapeHtml(line)}</span>`;
+  return `<span class="text-[#a5b0be]">${escapeHtml(line)}</span>`;
 }
 
 // ====================== Frosted-Glass Toast Engine ======================
 const TOAST_ICONS = {
   success:
-    '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" /></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-[#0e1318] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" /></svg>',
   error:
-    '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-rose-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" /></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-rose-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" /></svg>',
   warning:
-    '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-[#f2b84b] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>',
   info:
-    '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-brand-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-[#85ced1] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>'
 };
 
 const TOAST_STYLES = {
-  success: 'bg-white border-emerald-200 text-slate-900 shadow-lg shadow-slate-900/8',
-  error: 'bg-white border-rose-200 text-slate-900 shadow-lg shadow-slate-900/8',
-  warning: 'bg-white border-amber-200 text-slate-900 shadow-lg shadow-slate-900/8',
-  info: 'bg-white border-brand-border text-slate-900 shadow-lg shadow-slate-900/8'
+  success: 'bg-[#171e26] border-[#85ced1]/45 text-white shadow-2xl shadow-black/45',
+  error: 'bg-[#171e26] border-rose-500/45 text-white shadow-2xl shadow-black/45',
+  warning: 'bg-[#171e26] border-[#f2b84b]/45 text-white shadow-2xl shadow-black/45',
+  info: 'bg-[#171e26] border-white/15 text-white shadow-2xl shadow-black/45'
 };
 
 const TOAST_ACCENTS = {
-  success: 'bg-emerald-50 border-emerald-200',
-  error: 'bg-rose-50 border-rose-200',
-  warning: 'bg-amber-50 border-amber-200',
-  info: 'bg-brand-50 border-brand-200'
+  success: 'bg-[#85ced1] border-[#85ced1]',
+  error: 'bg-rose-500/15 border-rose-500/35',
+  warning: 'bg-[#f2b84b]/15 border-[#f2b84b]/35',
+  info: 'bg-[#202833] border-white/15'
 };
 
 export function showToast(message, type = 'info', actionBtn = null) {
@@ -70,18 +70,18 @@ export function showToast(message, type = 'info', actionBtn = null) {
 
   let actionHtml = '';
   if (actionBtn) {
-    actionHtml = `<a href="${actionBtn.href}" target="_blank" download class="btn-brand-primary px-2.5 py-1 text-[11px] rounded-lg text-white font-bold shrink-0">${escapeHtml(actionBtn.text)}</a>`;
+    actionHtml = `<a href="${actionBtn.href}" target="_blank" download class="btn-brand-emerald px-3 py-1 text-[11px] rounded-full font-bold shrink-0">${escapeHtml(actionBtn.text)}</a>`;
   }
 
   toast.innerHTML = `
     <div class="flex items-center gap-2.5 min-w-0">
-      <div class="w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 ${accentCls}">
+      <div class="w-7 h-7 rounded-full border flex items-center justify-center shrink-0 ${accentCls}">
         ${iconSvg}
       </div>
       <span class="leading-relaxed break-words">${escapeHtml(message)}</span>
       ${actionHtml}
     </div>
-    <button type="button" aria-label="بستن" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg transition-colors shrink-0">
+    <button type="button" aria-label="بستن" class="text-[#8a94a3] hover:text-white p-1 rounded-full transition-colors shrink-0">
       <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
       </svg>
@@ -132,20 +132,20 @@ export function showConfirmModal({
     cancelBtn.textContent = cancelText;
 
     if (variant === 'danger') {
-      iconBox.className = 'w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0';
+      iconBox.className = 'w-11 h-11 rounded-full bg-rose-500/15 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0';
       iconBox.innerHTML =
         '<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>';
-      okBtn.className = 'flex-1 py-2.5 px-4 rounded-xl text-xs font-bold btn-brand-rose text-white';
+      okBtn.className = 'flex-1 py-2.5 px-5 rounded-full text-xs font-bold btn-brand-rose text-white';
     } else if (variant === 'warning') {
-      iconBox.className = 'w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center shrink-0';
+      iconBox.className = 'w-11 h-11 rounded-full bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0';
       iconBox.innerHTML =
         '<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>';
-      okBtn.className = 'flex-1 py-2.5 px-4 rounded-xl text-xs font-bold btn-brand-primary text-white';
+      okBtn.className = 'flex-1 py-2.5 px-5 rounded-full text-xs font-bold btn-brand-emerald';
     } else {
-      iconBox.className = 'w-11 h-11 rounded-2xl bg-brand-50 text-brand-900 border border-brand-200 flex items-center justify-center shrink-0';
+      iconBox.className = 'w-11 h-11 rounded-full bg-[#0e1318] text-[#85ced1] flex items-center justify-center shrink-0';
       iconBox.innerHTML =
         '<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>';
-      okBtn.className = 'flex-1 py-2.5 px-4 rounded-xl text-xs font-bold btn-brand-primary text-white';
+      okBtn.className = 'flex-1 py-2.5 px-5 rounded-full text-xs font-bold btn-brand-primary text-white';
     }
 
     modal.classList.remove('hidden');
@@ -273,6 +273,50 @@ export function initMobileNavigation() {
   });
 
   activateTab('all');
+}
+
+// ====================== Desktop Pill Nav & White-Sheet Notch Tabs ======================
+export function initChromeInteractions() {
+  const pillNav = document.getElementById('desktopPillNav');
+  if (pillNav) {
+    const navButtons = pillNav.querySelectorAll('[data-scroll-target]');
+    navButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navButtons.forEach((b) => b.classList.remove('is-active'));
+        btn.classList.add('is-active');
+        const targetId = btn.getAttribute('data-scroll-target');
+        if (targetId === 'top') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          const el = document.getElementById(targetId);
+          if (el) {
+            const top = el.getBoundingClientRect().top + window.scrollY - 82;
+            window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+          }
+        }
+      });
+    });
+  }
+
+  const sheetTabs = document.querySelectorAll('[data-sheet-tab]');
+  const sheetPanels = document.querySelectorAll('[data-sheet-panel]');
+  if (sheetTabs.length > 0 && sheetPanels.length > 0) {
+    sheetTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const mode = tab.getAttribute('data-sheet-tab') || 'all';
+        sheetTabs.forEach((t) => {
+          const active = t === tab;
+          t.classList.toggle('is-active', active);
+          t.setAttribute('aria-selected', String(active));
+        });
+        sheetPanels.forEach((panel) => {
+          const kind = panel.getAttribute('data-sheet-panel');
+          const visible = mode === 'all' || kind === mode;
+          panel.classList.toggle('sheet-panel-hidden', !visible);
+        });
+      });
+    });
+  }
 }
 
 // ====================== Password Visibility Toggles ======================

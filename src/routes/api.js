@@ -6,6 +6,7 @@ const { UPLOADS_DIR, RECORDINGS_DIR } = require('../config/paths');
 const { appendLog } = require('../services/logger');
 const { listRecordings } = require('../services/recordingCleaner');
 const streamManager = require('../services/streamManager');
+const { testProxyConnection, detectSystemProxy } = require('../services/proxyTunnel');
 const {
   getChannelsCatalog,
   resolveTelewebionStream,
@@ -28,15 +29,35 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 25 * 1024 * 1024 },
+  limits: { fileSize: 120 * 1024 * 1024 },
   fileFilter: (_, file, cb) => {
-    const allowed = ['.png', '.jpg', '.jpeg', '.webp'];
+    const allowed = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.webm', '.mp4', '.mov', '.mkv'];
     const ext = path.extname(file.originalname).toLowerCase();
     if (allowed.includes(ext)) {
       cb(null, true);
     } else {
-      cb(new Error('تنها فایل‌های تصویری با پسوند PNG، JPG، JPEG یا WEBP مجاز هستند.'));
+      cb(new Error('فرمت فایل مجاز نیست (PNG/JPG/WEBP/GIF/WEBM/MP4/MOV/MKV).'));
     }
+  }
+});
+
+// Upload local media video for Media Source loop
+const mediaStorage = multer.diskStorage({
+  destination: (_, __, cb) => cb(null, UPLOADS_DIR),
+  filename: (_, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    cb(null, `media_${Date.now()}${ext}`);
+  }
+});
+
+const mediaUpload = multer({
+  storage: mediaStorage,
+  limits: { fileSize: 500 * 1024 * 1024 },
+  fileFilter: (_, file, cb) => {
+    const allowed = ['.mp4', '.mkv', '.mov', '.webm', '.avi', '.flv', '.ts', '.gif'];
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (allowed.includes(ext)) cb(null, true);
+    else cb(new Error('فرمت ویدیو مجاز نیست (MP4/MKV/MOV/WEBM/GIF).'));
   }
 });
 
@@ -88,19 +109,72 @@ router.post('/overlay/live-update', (req, res) => {
   return res.json({ success: true, message: 'مشخصات لایه‌ها ثبت شد.' });
 });
 
-// Scene switching
+// Scene switching (supports Studio Mode Cut / Fade transition)
 router.post('/scene/switch', async (req, res) => {
-  const { scene, config } = req.body || {};
+  const { scene, config, transition } = req.body || {};
   if (!scene) {
     return res.status(400).json({ success: false, message: 'نام سکانس الزامی است.' });
   }
-  const result = await streamManager.switchScene(scene, config || null);
+  const result = await streamManager.switchScene(scene, config || null, { transition: transition || 'cut' });
   return res.json({
     success: true,
     message: result.message || `سکانس فعال به «${scene}» تغییر یافت.`,
     currentScene: result.currentScene,
     appliedLive: Boolean(result.appliedLive)
   });
+});
+
+// Upload local media video source
+router.post('/upload-media', (req, res) => {
+  mediaUpload.single('media')(req, res, (err) => {
+    if (err) return res.status(400).json({ success: false, message: err.message });
+    if (!req.file) return res.status(400).json({ success: false, message: 'فایلی ارسال نشده است.' });
+    appendLog(`[سیستم] ویدیوی محلی بارگذاری شد: ${req.file.filename}`);
+    return res.json({
+      success: true,
+      filename: req.file.filename,
+      originalName: req.file.originalname,
+      sizeMb: (req.file.size / (1024 * 1024)).toFixed(2),
+      message: 'فایل ویدیو با موفقیت بارگذاری شد.'
+    });
+  });
+});
+
+// Hardware encoders & capture devices discovery
+router.get('/encoders', (_, res) => {
+  return res.json({ success: true, ...streamManager.getEncodersInfo() });
+});
+
+router.get('/devices', (_, res) => {
+  return res.json({ success: true, ...streamManager.getCaptureDevicesInfo() });
+});
+
+// Independent live destination toggle / custom RTMP control
+router.post('/destination/toggle', async (req, res) => {
+  const result = await streamManager.toggleDestinationLive(req.body || {});
+  if (!result.ok) {
+    return res.status(result.status || 400).json({ success: false, message: result.message });
+  }
+  return res.json({ success: true, ...result });
+});
+
+// Live audio mixer (Mute / Gain / Delay ms / Loudnorm / Limiter)
+router.post('/audio/update', async (req, res) => {
+  const result = await streamManager.setLiveAudioState(req.body || {});
+  if (!result.ok) {
+    return res.status(400).json({ success: false, message: result.message });
+  }
+  return res.json({ success: true, ...result });
+});
+
+// Instant Replay Buffer save (30 / 60 / 120 seconds)
+router.post('/replay/save', async (req, res) => {
+  const seconds = parseInt((req.body && req.body.seconds) || 30, 10) || 30;
+  const result = await streamManager.saveReplayBuffer(seconds);
+  if (!result.ok) {
+    return res.status(result.status || 400).json({ success: false, message: result.message });
+  }
+  return res.json({ success: true, ...result });
 });
 
 // Telewebion Live Channels & Stream Resolver
@@ -212,6 +286,42 @@ router.get('/telewebion/proxy', async (req, res) => {
   nodeStream.pipe(res);
 });
 
+router.get('/proxy/detect', async (_, res) => {
+  try {
+    const result = await detectSystemProxy();
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    return res.status(500).json({ success: false, found: false, message: err.message });
+  }
+});
+
+router.post('/proxy/test', async (req, res) => {
+  const { url, host, port } = req.body || {};
+  try {
+    let targetUrl = url;
+    if (!targetUrl || !String(targetUrl).trim()) {
+      const detected = await detectSystemProxy({ testHost: host || 'www.instagram.com', testPort: parseInt(port, 10) || 443 });
+      if (!detected.found) {
+        return res.status(400).json({ success: false, message: 'هیچ پروکسی محلی فعالی پیدا نشد.' });
+      }
+      return res.json({
+        success: true,
+        message: `پروکسی سیستم خودکار شناسایی و متصل شد (${detected.url} • ${detected.latencyMs}ms).`,
+        proxy: detected.url,
+        ...detected
+      });
+    }
+    const result = await testProxyConnection(targetUrl, host || 'www.instagram.com', parseInt(port, 10) || 443);
+    return res.json({
+      success: true,
+      message: `اتصال پروکسی برقرار شد (${result.proxy} • ${result.latencyMs}ms).`,
+      ...result
+    });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message || 'خطا در اتصال به پروکسی.' });
+  }
+});
+
 // Stream control endpoints
 router.get('/status', (_, res) => {
   res.json(streamManager.getStatusSnapshot());
@@ -241,9 +351,9 @@ router.post('/restart', async (req, res) => {
   return res.json({ success: true, message: result.message });
 });
 
-// On-demand recording endpoints
-router.post('/record/start', (_, res) => {
-  const result = streamManager.startManualRecording();
+// On-demand crash-safe MKV recording endpoints (auto-remux to MP4)
+router.post('/record/start', (req, res) => {
+  const result = streamManager.startManualRecording(req.body || {});
   if (!result.ok) {
     return res.status(result.status || 400).json({ success: false, message: result.message });
   }

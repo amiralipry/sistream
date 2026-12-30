@@ -8,10 +8,17 @@ const playerPlaceholder = document.getElementById('playerPlaceholder');
 const placeholderTitle = document.getElementById('placeholderTitle');
 const placeholderDesc = document.getElementById('placeholderDesc');
 const phoneAspectTag = document.getElementById('phoneAspectTag');
+const phoneOrientationTag = document.getElementById('phoneOrientationTag');
+const phoneDevice = document.getElementById('phoneDevice');
+const rotatePhoneBtn = document.getElementById('rotatePhoneBtn');
+const rotatePhoneBtnLabel = document.getElementById('rotatePhoneBtnLabel');
 const phoneLiveClock = document.getElementById('phoneLiveClock');
 const togglePreviewCheckbox = document.getElementById('togglePreviewCheckbox');
 const unmuteBtn = document.getElementById('unmuteBtn');
 const forceReloadPreviewBtn = document.getElementById('forceReloadPreviewBtn');
+const fullscreenPreviewBtn = document.getElementById('fullscreenPreviewBtn');
+const fsEnterIcon = document.getElementById('fsEnterIcon');
+const fsExitIcon = document.getElementById('fsExitIcon');
 const videoWidthInput = document.getElementById('videoWidth');
 const videoHeightInput = document.getElementById('videoHeight');
 
@@ -120,9 +127,46 @@ export function isPreviewEnabled() {
   return !togglePreviewCheckbox || togglePreviewCheckbox.checked;
 }
 
+const PHONE_ORIENT_KEY = 'pryst_phone_orientation';
+let isPhoneLandscape = false;
+
+function applyPhoneOrientation(landscape, { persist = false } = {}) {
+  isPhoneLandscape = Boolean(landscape);
+  if (phoneDevice) {
+    phoneDevice.classList.toggle('is-landscape', isPhoneLandscape);
+  }
+  if (rotatePhoneBtn) {
+    rotatePhoneBtn.classList.toggle('is-landscape', isPhoneLandscape);
+    rotatePhoneBtn.setAttribute('aria-pressed', String(isPhoneLandscape));
+  }
+  if (rotatePhoneBtnLabel) {
+    rotatePhoneBtnLabel.textContent = isPhoneLandscape ? 'عمودی' : 'افقی';
+  }
+  if (phoneOrientationTag) {
+    phoneOrientationTag.textContent = isPhoneLandscape ? 'افقی' : 'عمودی';
+  }
+  if (previewVideo) {
+    const w = parseInt(videoWidthInput?.value, 10) || 720;
+    const h = parseInt(videoHeightInput?.value, 10) || 1280;
+    if (previewMode === 'telewebion') {
+      previewVideo.classList.toggle('is-contain', !isPhoneLandscape);
+    } else {
+      const ratioMismatch = (w > h && !isPhoneLandscape) || (w < h && isPhoneLandscape);
+      previewVideo.classList.toggle('is-contain', ratioMismatch);
+    }
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(PHONE_ORIENT_KEY, isPhoneLandscape ? 'landscape' : 'portrait');
+    } catch (_) {}
+  }
+  // Re-align telewebion preview mask after rotation transition settles
+  setTimeout(applyTelewebionPreviewMask, 460);
+}
+
 export function updatePlayerAspectRatio() {
   if (previewMode === 'telewebion') {
-    if (previewVideo) previewVideo.classList.add('is-contain');
+    if (previewVideo) previewVideo.classList.toggle('is-contain', !isPhoneLandscape);
     if (phoneAspectTag) {
       phoneAspectTag.textContent = externalPreviewLabel || 'تلوبیون (۱۶:۹ زنده)';
     }
@@ -132,7 +176,8 @@ export function updatePlayerAspectRatio() {
   const w = parseInt(videoWidthInput?.value, 10) || 720;
   const h = parseInt(videoHeightInput?.value, 10) || 1280;
   if (previewVideo) {
-    previewVideo.classList.toggle('is-contain', w > h);
+    const ratioMismatch = (w > h && !isPhoneLandscape) || (w < h && isPhoneLandscape);
+    previewVideo.classList.toggle('is-contain', ratioMismatch);
   }
   if (phoneAspectTag) {
     phoneAspectTag.textContent = w < h ? `${w}×${h} (عمودی ۹:۱۶)` : `${w}×${h} (افقی ۱۶:۹)`;
@@ -408,11 +453,11 @@ export async function fetchRecordings() {
             });
 
             return `
-              <div class="flex flex-wrap sm:flex-nowrap items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-white border border-brand-border gap-2.5 transition-colors">
+              <div class="flex flex-wrap sm:flex-nowrap items-center justify-between p-2.5 rounded-2xl bg-[#f3f5f8] hover:bg-white border border-[#e1e5eb] gap-2.5 transition-colors">
                 <div class="min-w-0 flex-1 space-y-0.5">
-                  <span dir="ltr" class="font-mono-code font-bold text-[11.5px] text-brand-950 block truncate text-left" title="${escapeHtml(r.filename)}">${escapeHtml(r.filename)}</span>
-                  <div class="flex items-center gap-2 text-[10.5px] text-slate-500 font-medium">
-                    <span dir="ltr" class="font-mono-code font-bold text-brand-800 bg-brand-tint px-1.5 py-0.5 rounded">${r.sizeMb} MB</span>
+                  <span dir="ltr" class="font-mono-code font-bold text-[11.5px] text-[#0e1318] block truncate text-left" title="${escapeHtml(r.filename)}">${escapeHtml(r.filename)}</span>
+                  <div class="flex items-center gap-2 text-[10.5px] text-[#737d8c] font-medium">
+                    <span dir="ltr" class="font-mono-code font-bold text-[#0e1318] bg-[#85ced1]/70 px-2 py-0.5 rounded-full">${r.sizeMb} MB</span>
                     <span>${dateStr}</span>
                   </div>
                 </div>
@@ -422,7 +467,7 @@ export async function fetchRecordings() {
                     type="button"
                     data-rec-play="${encodeURIComponent(r.filename)}"
                     data-rec-size="${r.sizeMb} MB"
-                    class="btn-brand-emerald px-2.5 py-1 rounded-lg text-[11px] font-bold text-white flex items-center gap-1"
+                    class="btn-brand-emerald px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1"
                     title="پخش ویدیو در مرورگر"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -434,7 +479,7 @@ export async function fetchRecordings() {
                   <a
                     href="/api/recordings/download/${encodeURIComponent(r.filename)}"
                     download
-                    class="btn-brand-primary px-2.5 py-1 rounded-lg text-[11px] font-bold text-white flex items-center gap-1"
+                    class="btn-brand-primary px-3 py-1 rounded-full text-[11px] font-bold text-white flex items-center gap-1"
                     title="دانلود فایل"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -446,7 +491,7 @@ export async function fetchRecordings() {
                   <button
                     type="button"
                     data-rec-delete="${encodeURIComponent(r.filename)}"
-                    class="btn-brand-rose px-2 py-1 rounded-lg text-[11px] font-bold text-white"
+                    class="btn-brand-rose p-1.5 rounded-full text-[11px] font-bold text-white"
                     title="حذف فایل"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -489,6 +534,19 @@ function closeRecordingModal() {
 export function initPreviewAndRecordings() {
   startPhoneClock();
 
+  try {
+    const savedOrient = localStorage.getItem(PHONE_ORIENT_KEY);
+    if (savedOrient === 'landscape') {
+      applyPhoneOrientation(true);
+    }
+  } catch (_) {}
+
+  if (rotatePhoneBtn) {
+    rotatePhoneBtn.addEventListener('click', () => {
+      applyPhoneOrientation(!isPhoneLandscape, { persist: true });
+    });
+  }
+
   if (previewVideo) {
     previewVideo.addEventListener('playing', () => {
       hidePlaceholder();
@@ -525,6 +583,48 @@ export function initPreviewAndRecordings() {
       }
     });
   }
+
+  const syncFullscreenUi = () => {
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    const isFs = Boolean(fsEl && (fsEl === previewVideo || fsEl === playerWrapper));
+    if (fullscreenPreviewBtn) {
+      fullscreenPreviewBtn.setAttribute('aria-pressed', isFs ? 'true' : 'false');
+      fullscreenPreviewBtn.title = isFs ? 'خروج از تمام صفحه' : 'تمام صفحه';
+    }
+    if (fsEnterIcon) fsEnterIcon.classList.toggle('hidden', isFs);
+    if (fsExitIcon) fsExitIcon.classList.toggle('hidden', !isFs);
+  };
+
+  const togglePreviewFullscreen = async () => {
+    const target = playerWrapper || previewVideo;
+    if (!target) return;
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    try {
+      if (fsEl) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else if (target.requestFullscreen) {
+        await target.requestFullscreen();
+      } else if (target.webkitRequestFullscreen) {
+        target.webkitRequestFullscreen();
+      } else if (previewVideo && previewVideo.webkitEnterFullscreen) {
+        previewVideo.webkitEnterFullscreen();
+      } else {
+        showToast('مرورگر از حالت تمام صفحه پشتیبانی نمی‌کند.', 'warning');
+      }
+    } catch (_) {
+      showToast('امکان باز کردن حالت تمام صفحه وجود نداشت.', 'warning');
+    }
+  };
+
+  if (fullscreenPreviewBtn) {
+    fullscreenPreviewBtn.addEventListener('click', togglePreviewFullscreen);
+  }
+  if (previewVideo) {
+    previewVideo.addEventListener('dblclick', togglePreviewFullscreen);
+  }
+  document.addEventListener('fullscreenchange', syncFullscreenUi);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
 
   if (togglePreviewCheckbox) {
     togglePreviewCheckbox.addEventListener('change', () => {

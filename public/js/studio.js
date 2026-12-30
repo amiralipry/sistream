@@ -14,12 +14,20 @@ import {
   normalizeScene,
   buildSceneOverlaysPayload
 } from './sceneEditor.js';
+import {
+  getProConfigPatch,
+  getCustomDestinationsPayload,
+  getStudioModeState,
+  toggleBuiltInDestinationLive
+} from './features.js';
 
 // Core Inputs
 const srtUrlInput = document.getElementById('srtUrl');
 const sourceTabButtons = document.querySelectorAll('[data-source-tab]');
 const srtSourcePanel = document.getElementById('srtSourcePanel');
 const telewebionSourcePanel = document.getElementById('telewebionSourcePanel');
+const localMediaSourcePanel = document.getElementById('localMediaSourcePanel');
+const captureSourcePanel = document.getElementById('captureSourcePanel');
 const telewebionInput = document.getElementById('telewebionInput');
 const telewebionResolveBtn = document.getElementById('telewebionResolveBtn');
 const telewebionResolveBtnText = document.getElementById('telewebionResolveBtnText');
@@ -58,6 +66,18 @@ const youtubeQuickProfile = document.getElementById('youtubeQuickProfile');
 const rubikaSummaryText = document.getElementById('rubikaSummaryText');
 const instaSummaryText = document.getElementById('instaSummaryText');
 const youtubeSummaryText = document.getElementById('youtubeSummaryText');
+
+// Local Proxy / Tunnel Controls (Auto-detect + Manual + Off)
+const proxyModeSelect = document.getElementById('proxyModeSelect');
+const proxyOptionsBody = document.getElementById('proxyOptionsBody');
+const proxyManualRow = document.getElementById('proxyManualRow');
+const proxyUrlInput = document.getElementById('proxyUrlInput');
+const proxyApplyInstaCheckbox = document.getElementById('proxyApplyInsta');
+const proxyApplyYouTubeCheckbox = document.getElementById('proxyApplyYouTube');
+const proxyApplyRubikaCheckbox = document.getElementById('proxyApplyRubika');
+const testProxyBtn = document.getElementById('testProxyBtn');
+const proxyStatusText = document.getElementById('proxyStatusText');
+const proxyPresetBtns = document.querySelectorAll('[data-proxy-preset]');
 
 // Video Encoding
 const videoWidthInput = document.getElementById('videoWidth');
@@ -100,6 +120,8 @@ const modalDeletePlatformProfileBtn = document.getElementById('modalDeletePlatfo
 const modalPlatformUrl = document.getElementById('modalPlatformUrl');
 const modalPlatformKey = document.getElementById('modalPlatformKey');
 const modalRubikaOptions = document.getElementById('modalRubikaOptions');
+const pasteRubikaClipboardBtn = document.getElementById('pasteRubikaClipboardBtn');
+const rubikaRawPasteInput = document.getElementById('rubikaRawPasteInput');
 const modalInstaOptions = document.getElementById('modalInstaOptions');
 const modalInstaAntiCrop = document.getElementById('modalInstaAntiCrop');
 const modalInstaMarginBox = document.getElementById('modalInstaMarginBox');
@@ -124,29 +146,29 @@ const PLATFORM_META = {
   rubika: {
     label: 'روبیکا',
     subtitle: 'مدیریت پروفایل‌ها، سرور RTMP و کلید پخش روبیکا',
-    urlPlaceholder: 'rtmp://live.rubika.ir/live یا IP اختصاصی',
+    urlPlaceholder: 'rtmp://5.106.7.96/stream/ یا IP اختصاصی',
     keyPlaceholder: 'کلید پخش روبیکا',
-    iconClass: 'w-9 h-9 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0',
+    iconClass: 'w-7 h-7 flex items-center justify-center shrink-0',
     iconSvg:
-      '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.636 18.364a9 9 0 010-12.728m12.728 0a9 9 0 010 12.728m-9.9-2.829a5 5 0 010-7.07m7.072 0a5 5 0 010 7.07M13 12a1 1 0 11-2 0 1 1 0 012 0z" /></svg>'
+      '<img src="/icons/rubika.svg" alt="روبیکا" class="w-5 h-5 object-contain" />'
   },
   instagram: {
     label: 'اینستاگرام',
     subtitle: 'مدیریت پروفایل‌ها، کلید پخش و حاشیه امن ضد برش اینستاگرام',
     urlPlaceholder: 'rtmps://live-upload.instagram.com:443/rtmp/',
     keyPlaceholder: 'کلید پخش اینستاگرام',
-    iconClass: 'w-9 h-9 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0',
+    iconClass: 'w-7 h-7 flex items-center justify-center shrink-0',
     iconSvg:
-      '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="5" stroke-width="2" /><circle cx="12" cy="12" r="4" stroke-width="2" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" /></svg>'
+      '<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill="url(#instaGradModal)"/><rect x="6.2" y="6.2" width="11.6" height="11.6" rx="3.4" stroke="#fff" stroke-width="1.6"/><circle cx="12" cy="12" r="2.75" stroke="#fff" stroke-width="1.6"/><circle cx="15.35" cy="8.65" r="0.9" fill="#fff"/><defs><linearGradient id="instaGradModal" x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse"><stop stop-color="#FEDA75"/><stop offset="0.28" stop-color="#FA7E1E"/><stop offset="0.55" stop-color="#D62976"/><stop offset="0.8" stop-color="#962FBF"/><stop offset="1" stop-color="#4F5BD5"/></linearGradient></defs></svg>'
   },
   youtube: {
     label: 'یوتیوب',
     subtitle: 'مدیریت پروفایل‌ها، کلید پخش و کادربندی یوتیوب',
     urlPlaceholder: 'rtmp://a.rtmp.youtube.com/live2',
     keyPlaceholder: 'کلید پخش یوتیوب',
-    iconClass: 'w-9 h-9 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center shrink-0',
+    iconClass: 'w-7 h-7 flex items-center justify-center shrink-0',
     iconSvg:
-      '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" /><rect x="2" y="5" width="20" height="14" rx="4" stroke-width="2" /></svg>'
+      '<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none"><path d="M21.58 7.19a2.75 2.75 0 00-1.94-1.95C17.93 4.8 12 4.8 12 4.8s-5.93 0-7.64.44A2.75 2.75 0 002.42 7.2 28.9 28.9 0 002 12a28.9 28.9 0 00.42 4.81 2.75 2.75 0 001.94 1.95c1.71.44 7.64.44 7.64.44s5.93 0 7.64-.44a2.75 2.75 0 001.94-1.95A28.9 28.9 0 0022 12a28.9 28.9 0 00-.42-4.81z" fill="#FF0033"/><path d="M10 15.1V8.9l5.25 3.1L10 15.1z" fill="#fff"/></svg>'
   }
 };
 
@@ -276,8 +298,8 @@ function renderDelogoZonesList() {
               ? `
             <div class="flex flex-wrap items-center justify-between gap-1.5 p-1.5 rounded-lg bg-brand-50/70 border border-brand-200/70 text-[10px]">
               <div class="flex items-center gap-1.5">
-                <span class="w-1.5 h-1.5 rounded-full ${z.maskReady ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
-                <span class="font-semibold ${z.maskReady ? 'text-emerald-800' : 'text-amber-800'}">${z.maskReady ? `ماسک دقیق آماده (${z.maskRes || ''})` : 'ماسک هنوز اسکن نشده'}</span>
+                <span class="w-1.5 h-1.5 rounded-full ${z.maskReady ? 'bg-[#85ced1] ring-1 ring-[#0e1318]/30' : 'bg-amber-500'}"></span>
+                <span class="font-semibold ${z.maskReady ? 'text-[#0e1318]' : 'text-amber-800'}">${z.maskReady ? `ماسک دقیق آماده (${z.maskRes || ''})` : 'ماسک هنوز اسکن نشده'}</span>
               </div>
               <div class="flex items-center gap-1.5">
                 <span class="text-slate-500">حساسیت:</span>
@@ -528,7 +550,7 @@ function updatePlatformSummaries() {
     const r = platformState.rubika;
     const keyTag = r.streamKey ? 'کلید ثبت شده' : 'کلید تنظیم نشده';
     rubikaSummaryText.textContent = `تمام‌کادر ۷۲۰×۱۲۸۰ • ${keyTag}`;
-    rubikaSummaryText.className = `text-[10px] truncate mt-0.5 ${r.streamKey ? 'text-slate-500' : 'text-amber-600 font-semibold'}`;
+    rubikaSummaryText.className = `platform-tile-summary text-[10.5px] leading-snug line-clamp-2 ${r.streamKey ? 'text-[#9aa4b2]' : 'text-[#d8dfe9] font-semibold'}`;
   }
 
   // Instagram
@@ -537,7 +559,7 @@ function updatePlatformSummaries() {
     const keyTag = ig.streamKey ? 'کلید ثبت شده' : 'کلید تنظیم نشده';
     const cropTag = ig.instaAntiCrop !== false ? `حاشیه امن ${ig.instaAntiCropMargin || 15}٪` : 'تمام‌کادر بدون حاشیه';
     instaSummaryText.textContent = `${cropTag} • ${keyTag}`;
-    instaSummaryText.className = `text-[10px] truncate mt-0.5 ${ig.streamKey ? 'text-slate-500' : 'text-amber-600 font-semibold'}`;
+    instaSummaryText.className = `platform-tile-summary text-[10.5px] leading-snug line-clamp-2 ${ig.streamKey ? 'text-[#9aa4b2]' : 'text-[#f2b84b] font-medium'}`;
   }
 
   // YouTube
@@ -546,7 +568,7 @@ function updatePlatformSummaries() {
     const keyTag = yt.streamKey ? 'کلید ثبت شده' : 'کلید تنظیم نشده';
     const aspectTag = yt.aspect === 'vertical' ? 'عمودی ۹:۱۶' : 'افقی ۱۶:۹';
     youtubeSummaryText.textContent = `${aspectTag} • ${yt.bitrate || 3500}k • ${keyTag}`;
-    youtubeSummaryText.className = `text-[10px] truncate mt-0.5 ${yt.streamKey ? 'text-slate-500' : 'text-amber-600 font-semibold'}`;
+    youtubeSummaryText.className = `platform-tile-summary text-[10.5px] leading-snug line-clamp-2 ${yt.streamKey ? 'text-[#9aa4b2]' : 'text-[#f2b84b] font-medium'}`;
   }
 }
 
@@ -683,6 +705,130 @@ function initPlatformModalHandlers() {
       closePlatformModal();
     }
   });
+
+  // Smart auto-extract for Rubika "کپی متن" popup (Stream url + Stream key + optional bitrate/dimensions)
+  function normalizeDigitsAndBidi(input) {
+    return String(input || '')
+      .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u200b\ufeff]/g, '')
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+  }
+
+  function parseStreamTextBlock(rawText) {
+    const text = normalizeDigitsAndBidi(rawText);
+    if (!text.trim()) return null;
+
+    let streamUrl = '';
+    const urlMatch = text.match(/\/?(rtmps?:\/\/[^\s"'<>]+)/i);
+    if (urlMatch) {
+      streamUrl = urlMatch[1].replace(/\/+$/, '');
+      if (urlMatch[0].startsWith('/')) {
+        streamUrl = `${streamUrl}/`;
+      }
+    }
+
+    let streamKey = '';
+    const keySectionMatch = text.match(/stream\s*key\s*:?\s*([\s\S]*?)(?=(?:\n\s*(?:با\s*استفاده|مناسب\s*ترین|مناسب‌ترین|توجه|note|recommended))|$)/i);
+    if (keySectionMatch && keySectionMatch[1]) {
+      streamKey = keySectionMatch[1].replace(/\s+/g, '').trim();
+    }
+
+    // Fallback: if no "Stream key:" label, look for a key with ?pt=...
+    if (!streamKey) {
+      const fallbackMatch = text.match(/([a-z0-9]{16,}(?:\?pt=[a-z0-9._-]+)?)/i);
+      if (fallbackMatch && !streamUrl.includes(fallbackMatch[1])) {
+        streamKey = fallbackMatch[1].trim();
+      }
+    }
+
+    const widthMatch = text.match(/عرض\s*(\d{3,4})\s*px/i);
+    const heightMatch = text.match(/ارتفاع\s*(\d{3,4})\s*px/i);
+    const bitrateMatch = text.match(/بیت\s*ریت\s*(\d{3,5})\s*kbps/i);
+
+    if (!streamUrl && !streamKey) return null;
+    return {
+      streamUrl,
+      streamKey,
+      width: widthMatch ? parseInt(widthMatch[1], 10) : null,
+      height: heightMatch ? parseInt(heightMatch[1], 10) : null,
+      bitrate: bitrateMatch ? parseInt(bitrateMatch[1], 10) : null
+    };
+  }
+
+  function applyParsedRubikaBlock(rawText, fromField = false) {
+    const parsed = parseStreamTextBlock(rawText);
+    if (!parsed) {
+      if (!fromField) {
+        showToast('متن کلیپ‌بورد شامل Stream url یا Stream key معتبر نبود.', 'warning');
+      }
+      return false;
+    }
+    if (parsed.streamUrl && modalPlatformUrl) {
+      modalPlatformUrl.value = parsed.streamUrl;
+    }
+    if (parsed.streamKey && modalPlatformKey) {
+      modalPlatformKey.value = parsed.streamKey;
+    }
+    if (rubikaRawPasteInput) {
+      rubikaRawPasteInput.value = '';
+    }
+    const details = [];
+    if (parsed.streamUrl) details.push('آدرس سرور');
+    if (parsed.streamKey) details.push('کلید پخش');
+    if (parsed.width && parsed.height && videoWidthInput && videoHeightInput) {
+      videoWidthInput.value = parsed.width;
+      videoHeightInput.value = parsed.height;
+      details.push(`${parsed.width}×${parsed.height}`);
+    }
+    if (parsed.bitrate && videoBitrateInput) {
+      videoBitrateInput.value = parsed.bitrate;
+      details.push(`${parsed.bitrate}kbps`);
+    }
+    updateDataUsageEstimate();
+    showToast(`استخراج خودکار انجام شد: ${details.join('، ')}`, 'success');
+    return true;
+  }
+
+  [modalPlatformUrl, modalPlatformKey].forEach((inputEl) => {
+    if (!inputEl) return;
+    inputEl.addEventListener('paste', (e) => {
+      const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+      if (!text) return;
+      const looksLikeBlock = /stream\s*key/i.test(text) || (/rtmps?:\/\//i.test(text) && (text.includes('\n') || /\?pt=/i.test(text)));
+      if (looksLikeBlock && applyParsedRubikaBlock(text, true)) {
+        e.preventDefault();
+      }
+    });
+  });
+
+  if (rubikaRawPasteInput) {
+    rubikaRawPasteInput.addEventListener('paste', (e) => {
+      const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+      if (text && applyParsedRubikaBlock(text, false)) {
+        e.preventDefault();
+      }
+    });
+    rubikaRawPasteInput.addEventListener('input', () => {
+      if (/rtmps?:\/\//i.test(rubikaRawPasteInput.value) && /stream\s*key/i.test(rubikaRawPasteInput.value)) {
+        applyParsedRubikaBlock(rubikaRawPasteInput.value, true);
+      }
+    });
+  }
+
+  if (pasteRubikaClipboardBtn) {
+    pasteRubikaClipboardBtn.addEventListener('click', async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.readText) {
+          throw new Error('مرورگر دسترسی مستقیم به کلیپ‌بورد را ندارد؛ متن را داخل کادر زیر پیست کنید.');
+        }
+        const text = await navigator.clipboard.readText();
+        applyParsedRubikaBlock(text, false);
+      } catch (err) {
+        showToast(err.message || 'دسترسی به کلیپ‌بورد مجاز نشد؛ متن را با Ctrl+V داخل کادر پیست کنید.', 'warning');
+        if (rubikaRawPasteInput) rubikaRawPasteInput.focus();
+      }
+    });
+  }
 
   // Instagram margin slider inside popup
   if (modalInstaAntiCropMargin) {
@@ -823,23 +969,44 @@ function initPlatformModalHandlers() {
   bindQuickSelect(instaQuickProfile, 'instagram');
   bindQuickSelect(youtubeQuickProfile, 'youtube');
 
-  // Enable/Disable toggles
+  // Enable/Disable toggles (independent live toggle without interrupting other platforms!)
   if (destRubikaEnable) {
     destRubikaEnable.addEventListener('change', () => {
       platformState.rubika.enabled = destRubikaEnable.checked;
       notifyConfigChange();
+      toggleBuiltInDestinationLive('rubika', 'روبیکا', {
+        streamUrl: (platformState.rubika.streamUrl || '').trim(),
+        streamKey: (platformState.rubika.streamKey || '').trim(),
+        enabled: destRubikaEnable.checked,
+        aspect: 'vertical'
+      });
     });
   }
   if (destInstaEnable) {
     destInstaEnable.addEventListener('change', () => {
       platformState.instagram.enabled = destInstaEnable.checked;
       notifyConfigChange();
+      toggleBuiltInDestinationLive('instagram', 'اینستاگرام', {
+        streamUrl: (platformState.instagram.streamUrl || '').trim(),
+        streamKey: (platformState.instagram.streamKey || '').trim(),
+        enabled: destInstaEnable.checked,
+        instaAntiCrop: platformState.instagram.instaAntiCrop !== false,
+        instaAntiCropMargin: parseInt(platformState.instagram.instaAntiCropMargin, 10) || 15
+      });
     });
   }
   if (destYouTubeEnable) {
     destYouTubeEnable.addEventListener('change', () => {
       platformState.youtube.enabled = destYouTubeEnable.checked;
       notifyConfigChange();
+      toggleBuiltInDestinationLive('youtube', 'یوتیوب', {
+        streamUrl: (platformState.youtube.streamUrl || '').trim(),
+        streamKey: (platformState.youtube.streamKey || '').trim(),
+        enabled: destYouTubeEnable.checked,
+        aspect: platformState.youtube.aspect || 'horizontal',
+        ytFitMode: platformState.youtube.ytFitMode || 'blur',
+        bitrate: parseInt(platformState.youtube.bitrate, 10) || 3500
+      });
     });
   }
 }
@@ -864,9 +1031,9 @@ function renderOverlaysList() {
 
   if (overlaysList.length === 0) {
     overlaysContainer.innerHTML = `
-      <div class="p-4 rounded-2xl border border-dashed border-brand-border/80 bg-slate-50/60 text-center space-y-1.5">
-        <p class="text-xs text-slate-500 font-medium">هیچ نشان یا تصویری اضافه نشده است.</p>
-        <p class="text-[11px] text-slate-400">با زدن دکمه «افزودن تصویر» می‌توانید لوگو، نشان یا بنر روی تصویر قرار دهید.</p>
+      <div class="p-4 rounded-2xl border border-dashed border-[#cfd6e0] bg-[#f3f5f8] text-center space-y-1.5">
+        <p class="text-xs text-[#4c5563] font-medium">هیچ نشان یا تصویری اضافه نشده است.</p>
+        <p class="text-[11px] text-[#737d8c]">با زدن دکمه «افزودن تصویر» می‌توانید لوگو، نشان یا بنر روی تصویر قرار دهید.</p>
       </div>
     `;
     return;
@@ -876,11 +1043,11 @@ function renderOverlaysList() {
     .map((ov, index) => {
       const hasImage = Boolean(ov.path);
       return `
-        <div class="p-3 rounded-2xl border border-brand-border/80 bg-white/90 space-y-2.5 shadow-xs" data-overlay-id="${ov.id}">
-          <div class="flex items-center justify-between pb-1.5 border-b border-brand-border/40">
+        <div class="p-3 rounded-2xl border border-[#e1e5eb] bg-[#f4f7f9] space-y-2.5" data-overlay-id="${ov.id}">
+          <div class="flex items-center justify-between pb-1.5 border-b border-[#e5e9ef]">
             <div class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full ${ov.enabled ? 'bg-emerald-500' : 'bg-slate-300'}"></span>
-              <span class="text-xs font-bold text-brand-950">${escapeHtml(ov.name || `لایه تصویر ${index + 1}`)}</span>
+              <span class="w-2 h-2 rounded-full ${ov.enabled ? 'bg-[#85ced1] ring-2 ring-[#0e1318]/20' : 'bg-slate-300'}"></span>
+              <span class="text-xs font-bold text-[#0e1318]">${escapeHtml(ov.name || `لایه تصویر ${index + 1}`)}</span>
             </div>
 
             <div class="flex items-center gap-2">
@@ -889,7 +1056,7 @@ function renderOverlaysList() {
                 <span class="apple-toggle-track"><span class="apple-toggle-thumb"></span></span>
               </label>
 
-              <button type="button" class="btn-brand-rose px-2 py-1 text-[11px] font-bold rounded-lg overlay-delete-btn" data-index="${index}" title="حذف این لایه">
+              <button type="button" class="btn-brand-rose px-2.5 py-1 text-[10.5px] font-bold rounded-full overlay-delete-btn" data-index="${index}" title="حذف این لایه">
                 حذف
               </button>
             </div>
@@ -906,7 +1073,7 @@ function renderOverlaysList() {
                 <span class="font-mono-code font-bold text-xs text-brand-950 block truncate">${escapeHtml(ov.filename || 'تصویر')}</span>
                 <label class="cursor-pointer text-[11px] text-brand-700 hover:text-brand-900 font-bold block mt-0.5">
                   تغییر فایل
-                  <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden overlay-file-input" data-index="${index}">
+                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/webm,video/mp4" class="hidden overlay-file-input" data-index="${index}">
                 </label>
               </div>
             `
@@ -916,7 +1083,7 @@ function renderOverlaysList() {
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
                 <span>انتخاب فایل لوگو / نشان</span>
-                <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden overlay-file-input" data-index="${index}">
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/webm,video/mp4" class="hidden overlay-file-input" data-index="${index}">
               </label>
             `
             }
@@ -1128,6 +1295,8 @@ function openEditorForScene(sceneId) {
 
 function renderScenesList() {
   if (!scenesContainer) return;
+  const countBadge = document.getElementById('scenesCountBadge');
+  if (countBadge) countBadge.textContent = String(scenesList.length);
 
   scenesContainer.innerHTML = scenesList
     .map((raw) => {
@@ -1146,19 +1315,19 @@ function renderScenesList() {
 
       return `
         <div
-          class="scene-btn p-2.5 rounded-xl border-2 ${isActive ? 'border-brand-900 bg-brand-50 shadow-sm' : 'border-brand-border bg-white hover:bg-slate-50'} text-right flex flex-col justify-between transition-all relative group"
+          class="scene-btn px-3.5 py-2.5 rounded-2xl border ${isActive ? 'is-active-scene border-[#72d2dc]/60 text-[#eefbff]' : 'border-white/10 bg-[#132030]/75 hover:bg-[#1a2c42]/85 text-[#e6f0f8]'} text-right flex flex-col justify-between transition-colors relative group cursor-pointer"
           data-scene-id="${sc.id}"
         >
-          <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center justify-between gap-1.5">
             <div class="flex items-center gap-1.5 min-w-0">
-              <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'}"></span>
-              <span class="text-xs font-bold truncate ${isActive ? 'text-brand-950 font-black' : 'text-slate-800'}">${escapeHtml(sc.name)}</span>
+              <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? 'bg-[#72e6cf]' : 'bg-[#6e859c]'}"></span>
+              <span class="text-xs font-bold truncate ${isActive ? 'text-[#f2fcff]' : 'text-[#e6f0f8]'}">${escapeHtml(sc.name)}</span>
             </div>
 
             <div class="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
-                class="edit-scene-btn p-1 rounded-lg text-brand-700 hover:bg-brand-100 hover:text-brand-950 transition-colors"
+                class="edit-scene-btn p-1 rounded-full ${isActive ? 'text-[#d8f8ff] hover:bg-white/15' : 'text-[#a1b7cc] hover:bg-white/10 hover:text-white'} transition-colors"
                 data-scene-id="${sc.id}"
                 title="ویرایش بصری سکانس (متن، عکس، پس‌زمینه)"
               >
@@ -1168,7 +1337,7 @@ function renderScenesList() {
               </button>
               ${
                 !sc.isDefault
-                  ? `<button type="button" class="delete-scene-btn p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors" data-scene-id="${sc.id}" title="حذف سکانس">
+                  ? `<button type="button" class="delete-scene-btn p-1 rounded-full ${isActive ? 'text-[#d8f8ff]/80 hover:text-rose-300 hover:bg-rose-500/20' : 'text-[#8ba2b8] hover:text-rose-400 hover:bg-rose-500/15'} transition-colors" data-scene-id="${sc.id}" title="حذف سکانس">
                       <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                       </svg>
@@ -1177,7 +1346,7 @@ function renderScenesList() {
               }
             </div>
           </div>
-          <span class="text-[10px] text-slate-500 mt-1 block truncate">${escapeHtml(subtitle)}</span>
+          <span class="text-[10px] ${isActive ? 'text-[#c9eef6] font-medium' : 'text-[#8ca3b9]'} mt-0.5 block truncate px-0.5">${escapeHtml(subtitle)}</span>
         </div>
       `;
     })
@@ -1214,15 +1383,22 @@ function attachSceneEventListeners() {
         renderOverlaysList();
       }
 
+      // Studio Mode: stage scene in Preview without pushing to live air until Cut/Fade is pressed
+      if (getStudioModeState().enabled) {
+        showToast(`سکانس «${sc.name}» در Preview آماده شد — برای پخش دکمه «ارسال به آنتن» را بزنید.`, 'info');
+        notifyConfigChange();
+        return;
+      }
+
       try {
         const res = await fetch('/api/scene/switch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scene: sc.name, config: getCurrentFormConfig() })
+          body: JSON.stringify({ scene: sc.name, config: getCurrentFormConfig(), transition: 'fade' })
         });
         const data = await res.json();
         if (data && data.appliedLive) {
-          showToast(`سکانس «${sc.name}» در لحظه روی پخش زنده اعمال شد.`, 'success');
+          showToast(data.message || `سکانس «${sc.name}» روی پخش زنده اعمال شد.`, 'success');
           onSceneAppliedLive();
         } else {
           showToast(`سکانس «${sc.name}» فعال شد.`, 'success');
@@ -1265,7 +1441,7 @@ function attachSceneEventListeners() {
 // ====================== Input Source & Telewebion Live Integration ======================
 function setTelewebionStatus(mode, text, meta = '') {
   if (telewebionStatusDot) {
-    if (mode === 'ok') telewebionStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+    if (mode === 'ok') telewebionStatusDot.className = 'w-2 h-2 rounded-full bg-[#85ced1] ring-1 ring-[#0e1318]/25 shrink-0';
     else if (mode === 'loading') telewebionStatusDot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0';
     else if (mode === 'error') telewebionStatusDot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
     else telewebionStatusDot.className = 'w-2 h-2 rounded-full bg-slate-400 shrink-0';
@@ -1283,12 +1459,15 @@ function setTelewebionStatus(mode, text, meta = '') {
 }
 
 function setSourceType(type, save = true) {
-  activeSourceType = type === 'telewebion' ? 'telewebion' : 'srt';
+  const allowed = ['srt', 'telewebion', 'local_media', 'capture'];
+  activeSourceType = allowed.includes(type) ? type : 'srt';
   sourceTabButtons.forEach((btn) => {
     btn.classList.toggle('is-active', btn.getAttribute('data-source-tab') === activeSourceType);
   });
   if (srtSourcePanel) srtSourcePanel.classList.toggle('hidden', activeSourceType !== 'srt');
   if (telewebionSourcePanel) telewebionSourcePanel.classList.toggle('hidden', activeSourceType !== 'telewebion');
+  if (localMediaSourcePanel) localMediaSourcePanel.classList.toggle('hidden', activeSourceType !== 'local_media');
+  if (captureSourcePanel) captureSourcePanel.classList.toggle('hidden', activeSourceType !== 'capture');
 
   if (activeSourceType === 'telewebion' && !telewebionChannelsLoaded) {
     loadTelewebionChannels();
@@ -1354,7 +1533,7 @@ function renderTelewebionChannels() {
           title="${escapeHtml(ch.name)} (${escapeHtml(ch.slug)})"
         >
           <span class="text-[11px] font-bold truncate">${escapeHtml(ch.name)}</span>
-          <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isSelected ? 'bg-emerald-500' : 'bg-slate-300'}"></span>
+          <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isSelected ? 'bg-[#85ced1]' : 'bg-slate-300'}"></span>
         </button>
       `;
     })
@@ -1842,6 +2021,8 @@ function applyBandwidthPreset(presetKey) {
 function initBandwidthPresetHandlers() {
   bwPresetButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
+      bwPresetButtons.forEach((b) => b.classList.remove('is-active'));
+      btn.classList.add('is-active');
       applyBandwidthPreset(btn.getAttribute('data-bw-preset'));
     });
   });
@@ -1898,13 +2079,19 @@ export function getCurrentFormConfig() {
     }
   ];
 
+  // Merge built-in + custom RTMP destinations
+  const customDests = getCustomDestinationsPayload();
+  const allDestinations = [...destinations, ...customDests];
+
   // Combine Scene layers + Global overlay layers cleanly in proper Z-order
   const sceneLayers = buildSceneOverlaysPayload(activeScene);
   const bgLayers = sceneLayers.filter((l) => l.id.endsWith('_bg') || l.id.endsWith('_bgimg'));
   const fgSceneLayers = sceneLayers.filter((l) => !l.id.endsWith('_bg') && !l.id.endsWith('_bgimg'));
   const mergedOverlays = [...bgLayers, ...overlaysList, ...fgSceneLayers];
+  const proPatch = getProConfigPatch();
 
   return {
+    ...proPatch,
     sourceType: activeSourceType,
     srtUrl: srtUrlInput ? srtUrlInput.value.trim() : '',
     telewebionInput: telewebionInput ? telewebionInput.value.trim() : '',
@@ -1913,7 +2100,7 @@ export function getCurrentFormConfig() {
     telewebionRemoveLogo: telewebionRemoveLogoCheckbox ? telewebionRemoveLogoCheckbox.checked : true,
     telewebionLogoRect: { ...telewebionLogoRect },
     delogoZones: delogoZones.map((z) => ({ ...z })),
-    destinations,
+    destinations: allDestinations,
     platformState: {
       rubika: { ...r, enabled: destRubikaEnable ? destRubikaEnable.checked : r.enabled },
       instagram: { ...ig, enabled: destInstaEnable ? destInstaEnable.checked : ig.enabled },
@@ -1932,9 +2119,20 @@ export function getCurrentFormConfig() {
     scalingMode: scalingModeSelect ? scalingModeSelect.value : 'crop',
     passthrough: passthroughCheckbox ? passthroughCheckbox.checked : false,
     autoRecordOnStart: autoRecordCheckbox ? autoRecordCheckbox.checked : false,
-    audioGain: activeScene?.audioGain || '100%',
+    audioGain: activeScene?.audioGain === '0%' ? '0%' : (proPatch.audioGain || activeScene?.audioGain || '100%'),
     activeSceneId: activeScene?.id || 'scene_live',
     overlays: mergedOverlays,
+    proxy: {
+      mode: proxyModeSelect ? proxyModeSelect.value : 'auto',
+      enabled: proxyModeSelect ? proxyModeSelect.value !== 'off' : true,
+      url: proxyUrlInput ? proxyUrlInput.value.trim() : '',
+      applyTo: {
+        instagram: proxyApplyInstaCheckbox ? proxyApplyInstaCheckbox.checked : true,
+        youtube: proxyApplyYouTubeCheckbox ? proxyApplyYouTubeCheckbox.checked : true,
+        rubika: proxyApplyRubikaCheckbox ? proxyApplyRubikaCheckbox.checked : false,
+        other: false
+      }
+    },
     autoReconnect: true
   };
 }
@@ -1984,8 +2182,8 @@ function hydrateSavedSettings() {
     }
     syncTelewebionLogoUI();
     renderDelogoZonesList();
-    if (cfg.sourceType === 'telewebion') {
-      setSourceType('telewebion', false);
+    if (['srt', 'telewebion', 'local_media', 'capture'].includes(cfg.sourceType)) {
+      setSourceType(cfg.sourceType, false);
     } else {
       setSourceType('srt', false);
     }
@@ -2048,7 +2246,150 @@ function hydrateSavedSettings() {
     if (destRubikaEnable) destRubikaEnable.checked = Boolean(platformState.rubika.enabled);
     if (destInstaEnable) destInstaEnable.checked = Boolean(platformState.instagram.enabled);
     if (destYouTubeEnable) destYouTubeEnable.checked = Boolean(platformState.youtube.enabled);
+
+    if (cfg.proxy && typeof cfg.proxy === 'object') {
+      if (proxyModeSelect) {
+        if (cfg.proxy.mode && ['auto', 'manual', 'off'].includes(cfg.proxy.mode)) {
+          proxyModeSelect.value = cfg.proxy.mode;
+        } else if (cfg.proxy.enabled && cfg.proxy.url) {
+          proxyModeSelect.value = 'manual';
+        } else {
+          proxyModeSelect.value = 'auto';
+        }
+      }
+      if (proxyUrlInput && cfg.proxy.url !== undefined) proxyUrlInput.value = cfg.proxy.url;
+      if (cfg.proxy.applyTo && typeof cfg.proxy.applyTo === 'object') {
+        if (proxyApplyInstaCheckbox && cfg.proxy.applyTo.instagram !== undefined) {
+          proxyApplyInstaCheckbox.checked = Boolean(cfg.proxy.applyTo.instagram);
+        }
+        if (proxyApplyYouTubeCheckbox && cfg.proxy.applyTo.youtube !== undefined) {
+          proxyApplyYouTubeCheckbox.checked = Boolean(cfg.proxy.applyTo.youtube);
+        }
+        if (proxyApplyRubikaCheckbox && cfg.proxy.applyTo.rubika !== undefined) {
+          proxyApplyRubikaCheckbox.checked = Boolean(cfg.proxy.applyTo.rubika);
+        }
+      }
+    }
+    syncProxyUiState();
   } catch (_) {}
+}
+
+function syncProxyUiState() {
+  const mode = proxyModeSelect ? proxyModeSelect.value : 'auto';
+  if (proxyOptionsBody) {
+    proxyOptionsBody.classList.toggle('opacity-45', mode === 'off');
+    proxyOptionsBody.classList.toggle('pointer-events-none', mode === 'off');
+  }
+  if (proxyManualRow) {
+    proxyManualRow.classList.toggle('hidden', mode !== 'manual');
+  }
+}
+
+async function runProxyAutoDetect(silent = false) {
+  if (!proxyStatusText) return;
+  if (!silent) {
+    proxyStatusText.textContent = 'detecting...';
+    proxyStatusText.className = 'text-[10px] font-semibold text-[#8a94a3] mr-auto';
+  }
+  try {
+    const res = await fetch('/api/proxy/detect');
+    const data = await res.json();
+    if (data && data.found && data.url) {
+      proxyStatusText.textContent = `${data.url} (${data.latencyMs}ms)`;
+      proxyStatusText.className = 'text-[10px] font-bold text-[#85ced1] mr-auto';
+      if (!silent) showToast(`پروکسی سیستم خودکار شناسایی شد: ${data.url} (${data.latencyMs}ms)`, 'success');
+    } else {
+      proxyStatusText.textContent = 'direct / TUN';
+      proxyStatusText.className = 'text-[10px] font-semibold text-[#f2b84b] mr-auto';
+      if (!silent) showToast('پروکسی محلی فعالی پیدا نشد؛ استریم مستقیم (یا از طریق TUN) ارسال می‌شود.', 'warning');
+    }
+  } catch (_) {
+    if (!silent) {
+      proxyStatusText.textContent = 'error';
+      proxyStatusText.className = 'text-[10px] font-bold text-rose-400 mr-auto';
+    }
+  }
+}
+
+function initProxyControls() {
+  syncProxyUiState();
+  if ((proxyModeSelect ? proxyModeSelect.value : 'auto') === 'auto') {
+    runProxyAutoDetect(true);
+  }
+  if (proxyModeSelect) {
+    proxyModeSelect.addEventListener('change', () => {
+      syncProxyUiState();
+      if (proxyModeSelect.value === 'auto') {
+        runProxyAutoDetect(true);
+      } else if (proxyModeSelect.value === 'off' && proxyStatusText) {
+        proxyStatusText.textContent = 'all direct';
+        proxyStatusText.className = 'text-[10px] font-semibold text-[#8a94a3] mr-auto';
+      }
+      notifyConfigChange();
+    });
+  }
+  [proxyUrlInput, proxyApplyInstaCheckbox, proxyApplyYouTubeCheckbox, proxyApplyRubikaCheckbox].forEach((el) => {
+    if (!el) return;
+    el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => {
+      notifyConfigChange();
+    });
+  });
+  proxyPresetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (proxyUrlInput) {
+        proxyUrlInput.value = btn.getAttribute('data-proxy-preset') || '';
+      }
+      if (proxyModeSelect) {
+        proxyModeSelect.value = 'manual';
+        syncProxyUiState();
+      }
+      notifyConfigChange();
+    });
+  });
+  if (testProxyBtn) {
+    testProxyBtn.addEventListener('click', async () => {
+      const mode = proxyModeSelect ? proxyModeSelect.value : 'auto';
+      const url = mode === 'manual' && proxyUrlInput ? proxyUrlInput.value.trim() : '';
+      if (mode === 'manual' && !url) {
+        showToast('ابتدا آدرس پروکسی دستی را وارد کنید یا حالت را روی «خودکار» بگذارید.', 'warning');
+        return;
+      }
+      testProxyBtn.disabled = true;
+      testProxyBtn.textContent = 'در حال بررسی...';
+      try {
+        const res = await fetch('/api/proxy/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'خطا در تست پروکسی');
+        }
+        if (proxyStatusText) {
+          proxyStatusText.textContent = `${data.proxy || data.url} (${data.latencyMs}ms)`;
+          proxyStatusText.className = 'text-[10px] font-bold text-[#85ced1] mr-auto';
+        }
+        showToast(data.message, 'success');
+      } catch (err) {
+        if (proxyStatusText) {
+          proxyStatusText.textContent = 'ناموفق';
+          proxyStatusText.className = 'text-[10px] font-bold text-rose-400 mr-auto';
+        }
+        showToast(err.message, 'error');
+      } finally {
+        testProxyBtn.disabled = false;
+        testProxyBtn.textContent = 'تشخیص و تست';
+      }
+    });
+  }
+}
+
+export function selectSceneByIndex(idx) {
+  const sc = scenesList[idx];
+  if (!sc) return;
+  const el = scenesContainer?.querySelector(`[data-scene-id="${sc.id}"]`);
+  if (el) el.click();
 }
 
 export function initStudioControls() {
@@ -2061,6 +2402,7 @@ export function initStudioControls() {
   initSceneEditorModal();
   initTelewebionHandlers();
   initBandwidthPresetHandlers();
+  initProxyControls();
 
   if (addNewOverlayBtn) {
     addNewOverlayBtn.addEventListener('click', () => {

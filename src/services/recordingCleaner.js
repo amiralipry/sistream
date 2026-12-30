@@ -13,7 +13,7 @@ function cleanOldRecordings() {
     let count = 0;
 
     for (const f of files) {
-      if (f.endsWith('.mp4') || f.endsWith('.ts')) {
+      if (f.endsWith('.mp4') || f.endsWith('.mkv') || f.endsWith('.ts')) {
         const fullPath = path.join(RECORDINGS_DIR, f);
         try {
           const stats = fs.statSync(fullPath);
@@ -35,7 +35,7 @@ function cleanOldRecordings() {
 function listRecordings() {
   if (!fs.existsSync(RECORDINGS_DIR)) return [];
   try {
-    const files = fs.readdirSync(RECORDINGS_DIR).filter((f) => f.endsWith('.mp4'));
+    const files = fs.readdirSync(RECORDINGS_DIR).filter((f) => !f.startsWith('.') && (f.endsWith('.mp4') || f.endsWith('.mkv')));
     return files
       .map((f) => {
         const stat = fs.statSync(path.join(RECORDINGS_DIR, f));
